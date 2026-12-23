@@ -10,8 +10,11 @@ const os = require('os');
 const API = 'https://umbralmarket.com/api/forever/v1';
 const UA = 'ah-margin-monitor/0.1 (personal hobby tool)';
 const DIR = __dirname;
-const DATA = path.join(DIR, 'data');
-const CFG_FILE = path.join(DIR, 'config.json');
+// One profile (realm and faction) keeps its settings and data in its own folder; gateway.js runs one server per profile.
+// Without gateway.js the app still works on its own, with everything in this folder.
+const HOME = process.env.AUCTIONEER_HOME || DIR;
+const DATA = path.join(HOME, 'data');
+const CFG_FILE = path.join(HOME, 'config.json');
 fs.mkdirSync(DATA, { recursive: true });
 
 const DEFAULTS = {
@@ -47,7 +50,7 @@ CREATE TABLE IF NOT EXISTS watch_log(t INTEGER, item_id INTEGER, region TEXT, re
   buy_min INTEGER, buy_qty INTEGER, sell_min INTEGER, sell_qty INTEGER, net INTEGER, margin REAL,
   buy_scanned INTEGER, sell_scanned INTEGER);
 CREATE INDEX IF NOT EXISTS watch_log_item ON watch_log(item_id, region, realm, t);`);
-const KEEP_DAYS = 45; // hourly full-house scans older than this are dropped
+const KEEP_DAYS = cfg.keepDays || 45; // hourly full-house scans older than this are dropped
 
 // Store the full latest scan of both houses of the home realm (once per new scan).
 async function collectHome() {
@@ -236,9 +239,21 @@ async function bzChanged(faction) {
   try { await r.body?.cancel(); } catch { /* nothing to cancel */ }
   return r.status === 200;
 }
+// A whole house is a few hundred thousand auctions and takes a lot of memory, so the profiles take turns.
+const LOCK = path.join(DIR, 'profiles', '.collecting');
+async function inTurn(fn) {
+  if (!process.env.AUCTIONEER_HOME) return fn();
+  for (let i = 0; ; i++) {
+    try { fs.closeSync(fs.openSync(LOCK, 'wx')); break; } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try { if (Date.now() - fs.statSync(LOCK).mtimeMs > 3 * 60e3) { fs.rmSync(LOCK, { force: true }); continue; } } catch { continue; } // left behind by a server that stopped
+    if (i > 600) throw new Error('waited 10 minutes for the other profiles');
+    await new Promise((ok) => setTimeout(ok, 1000));
+  }
+  try { return await fn(); } finally { fs.rmSync(LOCK, { force: true }); }
+}
 async function collectBlizzardAll() { // both houses of the flip
   for (const f of [cfg.buy, cfg.sell]) {
-    try { await collectBlizzard(f); } catch (e) { lastPollError = e.message; console.error(`[blizzard] ${f}: ${e.message}`); }
+    try { await inTurn(() => collectBlizzard(f)); } catch (e) { lastPollError = e.message; console.error(`[blizzard] ${f}: ${e.message}`); }
   }
 }
 async function collectBlizzard(faction) {
@@ -475,6 +490,48 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
     region, set, label: s.label, buy, sell, cut, days: window.length, historyDays: HB.days.length, hourlyScans: hourly.pairs,
     buyScanned: B.scanned || B.ts, sellScanned: S.scanned || S.ts, items: out,
   };
+}
+
+// ---------- deals: buy wherever it is cheapest, sell where the user picked ----------
+// flip:  buy on one house, sell at the other one's lowest price.
+// under: the cheapest listing is well below what the same house usually asks: buy it and put it back there.
+// dip:   the whole house is cheap compared with its last 14 days: buy, hold, sell there when the price is back.
+async function deals(sellOn, minNet, minSpd) {
+  const { region, set } = cfg.home, s = await setInfo(region, set), houses = [cfg.buy, cfg.sell];
+  const I = {}, H = {};
+  await Promise.all(houses.map(async (f) => { [I[f], H[f]] = await Promise.all([houseItems(region, set, f), houseHistory(region, s.houses[f])]); }));
+  const usual = (f, id) => { const d = (H[f].items[id] || []).slice(-14).map((x) => x && x[1]).filter(Boolean); return d.length >= 5 ? median(d) : null; };
+  // a dip is a sudden drop: the days just before it were still at the usual price, so a price that slides for weeks is not one
+  const steady = (f, id, u) => { const d = (H[f].items[id] || []).slice(-6, -1).map((x) => x && x[1]).filter(Boolean); return d.length >= 3 && median(d) >= 0.9 * u; };
+  // how many pieces are really up at the low price, from the order book where there is one; otherwise count on one
+  const hks = {}; for (const f of houses) hks[f] = (await homeHk(f)).hk;
+  const cheap = (f, id, price) => db.prepare('SELECT SUM(qty) q FROM bz_live WHERE hk = ? AND item_id = ? AND price <= ?').get(hks[f], id, Math.round(price * 1.03)).q || 1;
+  const best = new Map();
+  for (const f of sellOn === 'best' ? houses : [sellOn]) {
+    const cut = cfg.cuts[f] ?? 0.05, o = houses.find((x) => x !== f);
+    for (const [id, S] of I[f].items) {
+      if (!S.minp || !((S.spd || 0) >= minSpd)) continue;
+      const B = I[o].items.get(id), u = usual(f, id), opts = [];
+      // one absurdly high listing is not a price: never count on more than half above what the house usually asks
+      const at = u ? Math.min(S.minp, Math.round(u * 1.5)) : null;
+      if (B?.minp && at) opts.push({ how: 'flip', buyOn: o, buy: B.minp, qty: B.qty, sell: at });
+      const busy = S.spd >= 50; // sold in volume: a small swing is worth taking
+      if (u && S.mkt && S.minp < (busy ? 0.88 : 0.8) * Math.min(S.mkt, u)) opts.push({ how: 'under', buyOn: f, buy: S.minp, qty: S.qty, sell: Math.round(Math.min(S.mkt, u)) });
+      else if (u && S.mkt && S.mkt < (busy ? 0.88 : 0.75) * u && steady(f, id, u)) opts.push({ how: 'dip', buyOn: f, buy: S.minp, qty: S.qty, sell: Math.round(u) });
+      for (const x of opts) {
+        x.net = Math.round(x.sell * (1 - cut) - x.buy);
+        x.units = Math.max(1, Math.min(20, Math.floor(S.spd), x.how === 'under' ? cheap(f, id, x.buy) : x.qty || 1)); x.day = x.net * x.units; // up to 20 pieces, never more than sell in a day or are listed
+        if (x.day < minNet || x.net < x.buy * 0.05 || x.net <= 0) continue;
+        const was = best.get(id);
+        if (!was || x.net > was.net) best.set(id, { id, name: S.name, spd: S.spd, sellOn: f, cut, margin: x.net / x.buy, ...x });
+      }
+    }
+  }
+  const vp = vendorMap();
+  for (const x of best.values()) { const v = vp.get(x.id); x.dep = v == null ? null : Math.max(1, Math.round(v * depositRate(x.sellOn, 24))); }
+  const all = [...best.values()].sort((a, b) => b.day - a.day);
+  const count = (k) => all.filter((x) => x.how === k).length;
+  return { sellOn, houses, total: all.length, counts: { flip: count('flip'), under: count('under'), dip: count('dip') }, items: ['flip', 'under', 'dip'].flatMap((k) => all.filter((x) => x.how === k).slice(0, 60)) };
 }
 
 // ---------- crafting profit ----------
@@ -823,7 +880,10 @@ async function listTrades() {
   const have = new Set([...rows.filter((t) => t.status !== 'sold' && t.status !== 'listed' && !t.relisted).map((t) => t.item_id), ...stock.flatMap((x) => Object.keys(x.items).map(Number))]);
   const sellBook = have.size ? await houseItems(cfg.home.region, cfg.home.set, cfg.sell).catch(() => null) : null;
   const sellNow = Object.fromEntries([...have].filter(Boolean).map((id) => [id, sellBook?.items?.get(id)?.minp ?? null]));
-  return { cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, stock, sellHouse: cfg.sell, sellNow, rev };
+  // the lowest price of each of those items on both houses, to compare where to sell
+  const houseNow = {};
+  for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await houseItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
+  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, stock, sellHouse: cfg.sell, sellNow, rev };
 }
 
 // ---------- trade log from the game ----------
@@ -1028,6 +1088,40 @@ function undoAhLog(id) {
   return { undone: id, rows: Object.keys(after).length };
 }
 
+// ---------- recent activity ----------
+// What happened, newest first: the addon's log where it has the event, the trade log for everything entered by hand.
+// The same thing done to the same item within 10 minutes is one entry.
+function activity(days) {
+  const since = Date.now() - days * 86400e3, rows = new Map(db.prepare('SELECT * FROM trades').all().map((r) => [r.id, r]));
+  const opened = new Set(), closed = new Set(), raw = [], KIND = { B: 'bought', L: 'listed', C: 'cancelled', S: 'sold', E: 'expired' };
+  const profit = (r) => (r.list_price != null && r.buy_price != null ? Math.round((r.list_price * (1 - (cfg.cuts[r.sell_house] ?? 0.05)) - r.buy_price) * (r.qty || 1)) : null);
+  const sum = (rs, f) => rs.reduce((a, r) => { const v = f(r); return a == null || v == null ? null : a + v; }, 0);
+  for (const e of db.prepare("SELECT * FROM ah_events WHERE kind IN ('B','L','C','S','E')").all()) {
+    const d = JSON.parse(e.data), rs = JSON.parse(e.rows || '[]').map((id) => rows.get(id)).filter(Boolean), kind = KIND[e.kind], n = d.qty || 1;
+    for (const r of rs) if (e.kind === 'B' || (e.kind === 'L' && r.created === e.t * 1000)) opened.add(r.id); else if (e.kind !== 'L') closed.add(r.id);
+    if (e.result === 'info') continue; // logged by hand already: shown from the trade log
+    const full = rs.length > 0 && rs.reduce((a, r) => a + (r.qty || 1), 0) === n; // money is only worked out when every piece was matched
+    raw.push({ t: (e.kind === 'S' || e.kind === 'E' ? d.arrived : e.t) * 1000, kind, id: d.item_id || rs[0]?.item_id || null, item: d.name, qty: n, who: e.who, house: d.house || rs[0]?.sell_house || null,
+      total: e.kind === 'B' ? d.total : e.kind === 'S' ? d.bid : e.kind === 'L' ? d.unit * n : full ? sum(rs, (r) => r.list_price * (r.qty || 1)) : null,
+      profit: e.kind === 'S' && full ? sum(rs, profit) : null, deposit: e.kind === 'L' ? d.charged : (e.kind === 'E' || e.kind === 'C') && full ? sum(rs, (r) => r.deposit) : null, hours: d.hours || null, open: e.result === 'open' && e.kind !== 'L' });
+  }
+  for (const r of rows.values()) {
+    const q = r.qty || 1, x = { id: r.item_id, item: r.item, qty: q, who: null, hours: null, profit: null, deposit: null, hand: true };
+    if (!opened.has(r.id)) {
+      if (r.status === 'holding' || !r.list_price) raw.push({ ...x, t: r.created, kind: 'bought', house: r.buy_house, total: r.buy_price == null ? null : r.buy_price * q });
+      else raw.push({ ...x, t: r.created, kind: 'listed', house: r.sell_house, total: r.list_price * q, deposit: r.deposit, hours: r.hours });
+    }
+    if (r.closed && !closed.has(r.id) && KIND_CLOSED.has(r.status)) raw.push({ ...x, t: r.closed, kind: r.status, house: r.sell_house, total: r.list_price == null ? null : r.list_price * q, profit: r.status === 'sold' ? profit(r) : null, deposit: r.status === 'sold' ? null : r.deposit });
+  }
+  const out = [], last = new Map(), add = (a, b) => (a == null || b == null ? null : a + b);
+  for (const e of raw.filter((x) => x.t >= since).sort((a, b) => b.t - a.t)) {
+    const k = [e.kind, e.id || e.item, e.house, e.who, e.kind === 'bought' ? '' : e.total / e.qty, e.open, e.hours].join('|'), g = last.get(k);
+    if (g && g.from - e.t <= 600e3) { g.from = e.t; g.qty += e.qty; for (const f of ['total', 'profit', 'deposit']) g[f] = add(g[f], e[f]); } else { const n = { ...e, from: e.t }; out.push(n); last.set(k, n); }
+  }
+  return out;
+}
+const KIND_CLOSED = new Set(['sold', 'expired', 'cancelled']);
+
 // ---------- 15-minute watch ----------
 const latest = new Map(); // `${id}:${region}` -> { t, prices, tsm, item }
 const lastLogged = new Map();
@@ -1106,7 +1200,7 @@ async function version() {
   if (Date.now() >= agesRetry) {
     try { agesSeen = await scanAges(); } catch { agesRetry = Date.now() + 60e3; } // price service down: keep the last answer for a minute
   }
-  return { ready: !!lastPoll, state: stateRev(agesSeen), trades: `${BOOT}.${tradesRev}`, timing: `${timing.status}:${timing.data?.at || 0}` };
+  return { ready: !!lastPoll, state: stateRev(agesSeen), trades: `${BOOT}.${tradesRev}`, timing: [cfg.sell, cfg.buy].map((h) => `${timingOf(h).status}:${timingOf(h).data?.at || 0}`).join() };
 }
 // Scan times of both houses at the price service, to notice a new scan there between the regular checks.
 let polledStamp = null;
@@ -1254,19 +1348,26 @@ async function resetScan(house, budget, minProfit) {
 // ---------- best time to buy and sell ----------
 // Hour-of-day pattern from 7 days of hourly lowest prices (watched and traded items plus the most traded ones),
 // weekday pattern from the daily history of every item. Recomputed twice a day in the background; kept in data/timing.json.
-const TIMING_FILE = path.join(DATA, 'timing.json');
-const timing = { status: 'idle', progress: 0, error: null, data: null };
-try { timing.data = JSON.parse(fs.readFileSync(TIMING_FILE, 'utf8')); timing.status = 'ready'; } catch { /* not computed yet */ }
+const timings = {}; // by selling house
+const timingFile = (sell) => path.join(DATA, sell === 'neutral' ? 'timing.json' : `timing-${sell}.json`);
+function timingOf(sell) {
+  if (!timings[sell]) {
+    const t = timings[sell] = { status: 'idle', progress: 0, error: null, data: null };
+    try { t.data = JSON.parse(fs.readFileSync(timingFile(sell), 'utf8')); t.status = 'ready'; } catch { /* not computed yet */ }
+  }
+  return timings[sell];
+}
 const tmean = (a) => { // mean without the top and bottom tenth
   if (!a.length) return null;
   const s = [...a].sort((x, y) => x - y), k = Math.floor(s.length * 0.1), t = s.slice(k, s.length - k || undefined);
   return t.reduce((x, y) => x + y, 0) / t.length;
 };
-async function computeTiming() {
+async function computeTiming(sell = cfg.sell) {
+  const timing = timingOf(sell);
   if (timing.status === 'running') return;
   Object.assign(timing, { status: 'running', progress: 0, error: null });
   try {
-    const { region, set } = cfg.home, buy = cfg.buy, sell = cfg.sell, cut = cfg.cuts[sell] ?? 0.05;
+    const { region, set } = cfg.home, buy = [cfg.buy, cfg.sell].find((h) => h !== sell), cut = cfg.cuts[sell] ?? 0.05;
     const s = await setInfo(region, set);
     const [B, S, HB, HS] = await Promise.all([houseItems(region, set, buy), houseItems(region, set, sell), houseHistory(region, s.houses[buy]), houseHistory(region, s.houses[sell])]);
     // weekday: each day's market price against the other days of the same week
@@ -1340,12 +1441,14 @@ async function computeTiming() {
       hourDays: [...byDate].sort((a, b) => (a[0] < b[0] ? -1 : 1)).map(([date, hs]) => ({ date, sell: hs.map((x) => tmean(x.sell)), buy: hs.map((x) => tmean(x.buy)) })),
       mine, sold,
     };
-    fs.writeFileSync(TIMING_FILE, JSON.stringify(timing.data));
+    fs.writeFileSync(timingFile(sell), JSON.stringify(timing.data));
     timing.status = 'ready';
     console.log(`[timing] patterns recomputed from ${ids.length} items (hourly) and ${nDaily} items (daily)`);
   } catch (e) { timing.status = timing.data ? 'ready' : 'idle'; timing.error = e.message; console.error(`[timing] ${e.message}`); }
 }
-const timingStale = () => !timing.data || Date.now() - timing.data.at > 12 * 3600e3 || timing.data.buy !== cfg.buy || timing.data.sell !== cfg.sell || timing.data.set !== cfg.home.set || timing.data.region !== cfg.home.region;
+const timingStale = (sell) => { const d = timingOf(sell).data; return !d || Date.now() - d.at > 12 * 3600e3 || d.buy !== [cfg.buy, cfg.sell].find((h) => h !== sell) || d.sell !== sell || d.set !== cfg.home.set || d.region !== cfg.home.region; };
+// both selling houses, one after the other: they share the same price histories
+async function refreshTimings() { for (const h of [cfg.sell, cfg.buy]) if (timingStale(h)) await computeTiming(h); }
 
 // ---------- http ----------
 // ---------- in-game item icons ----------
@@ -1403,7 +1506,7 @@ const FACTIONS = ['alliance', 'horde', 'neutral'];
 const PORT = +(process.argv[process.argv.indexOf('--port') + 1] || 0) || process.env.PORT || cfg.port;
 
 // Where the page answers: only this computer, unless "host" in config.json says otherwise.
-const HOST = cfg.host || '127.0.0.1';
+const HOST = process.env.AUCTIONEER_HOME ? '127.0.0.1' : cfg.host || '127.0.0.1'; // behind gateway.js: only this computer
 // The page has no login, so other websites open in the same browser must not be able to use it. Requests are taken only
 // under this machine's own names and addresses (or a name listed in "allowedHosts"), and changes only from the page itself.
 function refused(req) {
@@ -1467,6 +1570,7 @@ const server = http.createServer(async (req, res) => {
       events: db.prepare(`SELECT * FROM ah_events ${q.get('all') ? '' : "WHERE result = 'open'"} ORDER BY t DESC, seq DESC LIMIT 1000`).all().map((r) => ({ ...r, data: JSON.parse(r.data), rows: JSON.parse(r.rows) })),
       imports: db.prepare('SELECT id, t, log_start, undone FROM ah_imports ORDER BY id DESC LIMIT 20').all(),
     });
+    if (u.pathname === '/api/activity') return send(res, 200, { list: activity(14) });
     if (u.pathname === '/api/trades' && req.method === 'GET') return send(res, 200, await listTrades());
     if (u.pathname === '/api/deposit') { // vendor price (saved or looked up) and the deposit it gives for this house and length
       const id = +q.get('id') || null, name = q.get('name') || '', house = q.get('house'), hours = +q.get('hours') || 24;
@@ -1550,8 +1654,19 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, await resetScan(house, Math.max(1, +q.get('budget') || 500000), Math.max(0, +q.get('minProfit') || 0)));
     }
     if (u.pathname === '/api/timing') {
-      if ((q.get('refresh') || timingStale()) && timing.status !== 'running') computeTiming();
-      return send(res, 200, { status: timing.status, progress: timing.progress, error: timing.error, stale: timingStale(), data: timing.data });
+      const sell = [cfg.buy, cfg.sell].includes(q.get('sell')) ? q.get('sell') : cfg.sell, timing = timingOf(sell);
+      if ((q.get('refresh') || timingStale(sell)) && timing.status !== 'running') computeTiming(sell);
+      return send(res, 200, { status: timing.status, progress: timing.progress, error: timing.error, stale: timingStale(sell), data: timing.data });
+    }
+    if (u.pathname === '/api/whereto') { // one item on both houses of this profile, to choose where to sell it
+      const name = q.get('name') || '', id = +q.get('id') || db.prepare('SELECT id FROM items WHERE name = ? COLLATE NOCASE').get(name)?.id || null, out = [];
+      for (const f of [cfg.buy, cfg.sell].sort((a, b) => (a === 'neutral') - (b === 'neutral'))) { const i = id && (await houseItems(cfg.home.region, cfg.home.set, f)).items.get(id); out.push({ house: f, low: i?.minp ?? null, listed: i?.qty ?? 0, spd: i?.spd ?? null, cut: cfg.cuts[f] ?? 0.05 }); }
+      return send(res, 200, { id, houses: out });
+    }
+    if (u.pathname === '/api/deals') {
+      const sell = q.get('sell') || 'best';
+      if (sell !== 'best' && sell !== cfg.buy && sell !== cfg.sell) return send(res, 400, { error: 'bad house' });
+      return send(res, 200, await deals(sell, Math.max(0, +q.get('minNet') || 0), Math.max(0, +q.get('minSpd') || 0)));
     }
     if (u.pathname === '/api/scan') {
       const buy = q.get('buy') || cfg.buy, sell = q.get('sell') || cfg.sell;
@@ -1597,12 +1712,12 @@ const server = http.createServer(async (req, res) => {
     send(res, 502, { error: e.message });
   }
 }).listen(PORT, HOST, () => {
-  console.log(`WoWF Auctioneer: http://localhost:${PORT}  (checks every ${cfg.pollMinutes} min)`);
+  console.log(process.env.AUCTIONEER_HOME ? 'ready' : `WoWF Auctioneer: http://localhost:${PORT}  (checks every ${cfg.pollMinutes} min)`);
   if (HOST !== '127.0.0.1') console.log(`Also answering other devices (host ${HOST}). The page has no login.`);
   if (process.argv.includes('--no-poll')) return; // test copy: serve pages only, leave collecting to the main one
   const fill = () => fillVendorPrices().catch((e) => console.error(`[vendor] ${e.message}`)).then(() => logBooksNow()).catch((e) => console.error(`[book log] ${e.message}`));
-  pollWatch().catch((e) => console.error(e.message)).then(fill).then(() => { if (timingStale()) computeTiming(); });
-  setInterval(() => { if (timingStale()) computeTiming(); }, 3600e3);
+  setTimeout(() => pollWatch().catch((e) => console.error(e.message)).then(fill).then(refreshTimings), +process.env.AUCTIONEER_DELAY || 0);
+  setInterval(refreshTimings, 3600e3);
   setInterval(() => pollWatch().catch((e) => console.error(e.message)).then(fill), cfg.pollMinutes * 60e3);
   // Every 2 minutes ask Blizzard whether a newer scan exists (a tiny "not modified" answer when it does not)
   // and collect at once when it does, instead of waiting for the next 15-minute check.
@@ -1620,7 +1735,7 @@ const server = http.createServer(async (req, res) => {
 // anyone on the tailnet can read it and edit the trade log. Blizzard credentials are never sent out by any route.
 const tsServers = new Map();
 function bindTailscale() {
-  if (!cfg.tailscale) return;
+  if (!cfg.tailscale || process.env.AUCTIONEER_HOME) return; // gateway.js does it for all profiles
   const addrs = Object.values(os.networkInterfaces()).flat().filter((a) => {
     if (!a || a.family !== 'IPv4' || a.internal) return false;
     const [x, y] = a.address.split('.').map(Number);

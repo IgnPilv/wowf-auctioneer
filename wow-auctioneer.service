@@ -6,7 +6,7 @@ After=network-online.target
 [Service]
 # %h is your home folder. Change both paths if the app is somewhere else.
 WorkingDirectory=%h/wow-auctioneer
-ExecStart=/usr/bin/env node %h/wow-auctioneer/server.js
+ExecStart=/usr/bin/env node %h/wow-auctioneer/gateway.js
 Restart=on-failure
 RestartSec=10
 

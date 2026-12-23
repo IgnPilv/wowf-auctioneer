@@ -1,7 +1,7 @@
 # WoWF Auctioneer
 
 A web page you run on your own computer that watches the World of Warcraft: Forever auction houses, shows what is worth
-buying and reselling, and keeps track of your own trades. It needs [Node.js](https://nodejs.org) and nothing else, and
+buying and reselling, and keeps track of your own trades. Horde and Alliance, PvE and PvP each get their own profile. It needs [Node.js](https://nodejs.org) and nothing else, and
 your data stays on your computer.
 
 **[What it does](#what-it-does)** ·
@@ -18,6 +18,21 @@ your data stays on your computer.
 The trades and the character in these pictures are made up. The prices are real:
 [Data by Umbral Market](https://umbralmarket.com/forever).
 
+### One page for all your characters
+
+Each profile has its own realm type, faction, watchlist and trades. Switch between them at the top, or see them all
+side by side.
+
+![All profiles side by side, with the profit of each](docs/screenshots/profiles.png)
+
+### See what to buy and where to sell it
+
+Lists what is cheap right now: items that sell for more on the other auction house, single listings far below the usual
+price, and prices that have dropped for now. Sell on your own faction's auction house, on neutral, or on whichever pays
+more for each item.
+
+![What to buy and resell, with the profit after the cut](docs/screenshots/what-to-buy.png)
+
 ### Watch items on two auction houses
 
 See the lowest price on both houses, the profit after the auction house cut, sales per day and whether you have been
@@ -25,7 +40,7 @@ undercut. Open an item for its price history, order book and your own position.
 
 ![Watched items, with one item opened to show its price chart and order book](docs/screenshots/watched-items.png)
 
-### Find what to flip
+### Search the whole auction house
 
 The scanner compares every item on both houses and ranks the ones that stay profitable, not only the ones that look
 good right now. It also covers Barrens Merchant's Favor crates, Craftsman's Writs, tailoring crafts, and items cheap
@@ -48,7 +63,8 @@ relisting. Type trades in by hand, or let the [addon](#in-game-addon) write them
 
 ### See what your unsold items are worth
 
-With the addon, the page also shows what is in your bags, bank and mailbox, what you paid and what it would sell for.
+With the addon, the page also shows what is in your bags, bank and mailbox, what you paid, and which auction house
+would pay you more.
 
 ![Inventory with its value and profit](docs/screenshots/inventory.png)
 
@@ -60,7 +76,7 @@ With the addon, the page also shows what is in your bags, bank and mailbox, what
 |---|---|
 | Computer | Windows, macOS or Linux. A small always-on machine is ideal, because prices are only collected while the app runs. |
 | Software | [Node.js](https://nodejs.org) **22.13 or newer** (the LTS version is fine). Check yours with `node --version`. |
-| Memory and disk | About 200 MB of memory. Plan for 1 GB of disk; history is kept for 45 days. |
+| Memory and disk | About 700 MB of memory with all four profiles, less if you turn some off. Plan for 2 GB of disk; price history is kept for 14 days. |
 | Internet | Access to umbralmarket.com, and to battle.net and blizzard.com for the Blizzard feed. |
 | Game region | EU or US, any realm type. |
 | Recommended | A free [Blizzard developer client](#blizzard-developer-account), for the order book and sales per day. |
@@ -82,25 +98,31 @@ Without Git: on the repository page choose **Code**, then **Download ZIP**, and 
 In a terminal in that folder:
 
 ```
-node server.js
+node gateway.js
 ```
 
 Open http://localhost:8787 in a browser. Closing the terminal stops the app; see [Keep it running](#keep-it-running).
 A warning that "SQLite is an experimental feature" is normal.
 
-The first start creates `config.json` (your settings) and the `data` folder (price history, trade log, credentials).
+The first start creates `config.json` (settings for the whole app) and the `profiles` folder (watchlists, price history,
+trade logs, credentials).
 
 ### 3. Choose your realm
 
-At the top of the page set **Region**, **Realm type**, **Buy on** and **Sell on**. They are saved at once. A new copy
-starts on EU, PvE, buying on Horde and selling on neutral.
+A new copy is set up for Europe, with four profiles: PvE Horde, PvE Alliance, PvP Horde and PvP Alliance. If that is not
+right for you, stop the app, change these lines in `config.json` and start it again:
 
-**Cut on sell house** is what the auction house keeps from a sale. The app assumes 15% on neutral and 5% on a faction
-house. Compare it with a real sale in game and correct it if it differs.
+- **You play in the US:** `"region": "us"`
+- **You play on a roleplay realm:** `"roleplay": true`
+- **You do not need all four:** list only yours, for example `"profiles": ["pve"]`. The names are `pve` (PvE Horde),
+  `ally` (PvE Alliance), `pvp` (PvP Horde) and `pvpa` (PvP Alliance).
+
+The app assumes that the auction house keeps 15% of a sale on neutral and 5% on a faction house. Compare it with a real
+sale in game. If it differs, stop the app and change `cuts` in `profiles/<name>/config.json`.
 
 ### 4. Add items to watch
 
-A new copy watches one example item. Type a name in **Check any item** and pick a result to look it up and watch it.
+Each profile starts with one example item. Type a name in **Check any item** and pick a result to look it up and watch it.
 
 Next, set up the [Blizzard developer account](#blizzard-developer-account) and the [addon](#in-game-addon).
 
@@ -146,7 +168,8 @@ You can start without it and add it later.
 
 Blizzard changes its website now and then, so names there may differ slightly.
 
-The ID and secret are saved only in `data/blizzard.json` on your computer and sent only to Blizzard. Treat the secret
+You do this once for all profiles. The ID and secret are saved only on your computer, in the `profiles` folder, and sent
+only to Blizzard. Treat the secret
 like a password and do not share it.
 
 Sales per day need two scans about an hour apart before the first numbers appear, and about a day to settle.
@@ -172,6 +195,10 @@ anywhere: you copy its text and paste it into the page yourself.
 3. Press **Ctrl+C** in the window that opens.
 4. On the app's page click an empty spot and press **Ctrl+V**. The page shows what it added.
 
+The first time a character turns up, the page asks which profile it belongs to. After that its trades go to that profile
+by themselves, whichever one you have open. Change it under **All profiles**. The log does not name the realm, so two
+characters with the same name end up in one profile.
+
 To have your bank counted, open it once in game. Pasting the same log twice is safe, and the latest paste can be undone.
 
 | Command | What it does |
@@ -185,7 +212,7 @@ The addon starts recording when you install it. Add older trades by hand under *
 ## Keep it running
 
 **Windows:** open Task Scheduler and choose **Create Basic Task**. Trigger: "When I log on". Action: "Start a program",
-with program `node`, arguments `server.js`, and "Start in" set to the app's folder. In the task's properties, untick
+with program `node`, arguments `gateway.js`, and "Start in" set to the app's folder. In the task's properties, untick
 "Stop the task if it runs longer than 3 days".
 
 **Linux** with systemd, with the app in `~/wow-auctioneer`:
@@ -201,14 +228,14 @@ loginctl enable-linger
 The last line keeps it running when you are logged out. See its messages with
 `journalctl --user -u wow-auctioneer -f`.
 
-**macOS:** leave the terminal window open, or add `node server.js` to a login item of your own.
+**macOS:** leave the terminal window open, or add `node gateway.js` to a login item of your own.
 
 ## Use it from your phone or another computer
 
 By default only the computer it runs on can open the page. **The page has no login:** anyone who can open it can read
 your trade log and change it. Never forward its port to the internet.
 
-Stop the app before editing `config.json`, because the app rewrites that file.
+Stop the app before editing `config.json`, and start it again afterwards.
 
 - **With [Tailscale](https://tailscale.com) (safest):** install it on both devices, then add `"tailscale": true` to
   `config.json`. Open `http://<the computer's Tailscale address>:8787`.
@@ -220,15 +247,18 @@ it, for example in your reverse proxy.
 
 ## Settings in config.json
 
-Most settings are changed on the page. These are only in the file:
+Stop the app before editing. Settings of a single profile are in `profiles/<name>/config.json`, and most of them are
+changed on the page.
 
 | Setting | Meaning | Default |
 |---|---|---|
-| `port` | Port of the page. `node server.js --port 9000` also works. | `8787` |
+| `region` | `eu` or `us`. | `eu` |
+| `roleplay` | Use the roleplay realms instead of the normal ones. | off |
+| `profiles` | Which profiles to run. | all four |
+| `port` | Port of the page. `node gateway.js --port 9000` also works. The profiles use the ports from 10000 above it, on this computer only. | `8787` |
 | `host` | Address to answer on. `0.0.0.0` means every network this computer is on. | `127.0.0.1` |
 | `tailscale` | Also answer on this computer's Tailscale address. | off |
 | `allowedHosts` | Your own domain names for the page. | none |
-| `pollMinutes` | Minutes between checks. New prices come about once an hour, so lower values gain nothing. | `15` |
 
 ## Updating
 
@@ -237,12 +267,15 @@ Stop the app, then:
 - **With Git:** run `git pull` in the app's folder.
 - **Without Git:** download the ZIP again and copy its files over the old ones.
 
-Start the app again and reload the page. Your `config.json` and `data` are not touched. If the addon changed, copy its
+Start the app again and reload the page. Your `config.json` and `profiles` are not touched. If the addon changed, copy its
 folder into AddOns again; the game keeps your log.
+
+**Coming from the first version, without profiles?** Make a backup, then start the app with `node gateway.js` instead of
+`node server.js`, also in your scheduled task or service. It moves your settings and trades into the profile they fit.
 
 ## Backing up and moving
 
-Everything of yours is in `config.json` and the `data` folder. Stop the app and copy both. To move to another
+Everything of yours is in `config.json` and the `profiles` folder. Stop the app and copy both. To move to another
 computer, install the app there and put both in its folder before starting it. Run only one copy at a time, or your
 trade logs drift apart.
 
@@ -263,12 +296,13 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 |---|---|
 | "node is not recognized" or "command not found" | Install Node, then open a new terminal. |
 | An error that mentions `node:sqlite` | Node is older than 22.13. Update it. |
-| The page does not open | Check that the terminal still shows the `http://localhost:8787` line. If the port is taken, start with `--port 9000`. |
+| The page does not open | Check that the terminal still shows the `http://localhost:8787` line. If the port is taken, start with `node gateway.js --port 9000`. |
 | "is not in allowedHosts" | You opened the page under a name the app does not know. Use its IP address, or see [other devices](#use-it-from-your-phone-or-another-computer). |
 | Blizzard shows an error when you create the client | The name is probably taken. Try a more unusual one. |
 | The Blizzard test fails at "sign in" | The client is new (wait 15 minutes), or the ID or secret was copied wrong. Paste both again. |
 | Sold per day is empty | The Blizzard feed is not set up, or it has not seen two scans yet. |
-| Settings you typed into `config.json` disappear | Stop the app before editing the file. A missing comma also makes the app start with default settings. |
+| "cannot be read" when starting | There is a typing mistake in that file, often a missing comma or quote. |
+| The page says a profile is still starting | Wait a moment. If it stays, look for an error in the terminal. |
 | The addon is not listed in game | The path must end in `AddOns/WoWFItemChecker/WoWFItemChecker.toc`, without an extra folder in between. |
 | A sale is missing after pasting | Collect its mail in game, then copy and paste again. |
 
@@ -276,7 +310,8 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 
 | File | What it is |
 |---|---|
-| `server.js`, `index.html` | The app |
+| `gateway.js`, `client.js`, `all.html` | What you start: the page with all profiles |
+| `server.js`, `index.html` | One profile |
 | `lists.json`, `make-lists.js`, `writ-turnins.json` | The item lists and the script that builds them |
 | `addon/WoWFItemChecker` | The in-game addon, "WoWF Auction Log" |
 | `docs` | The pictures on this page |

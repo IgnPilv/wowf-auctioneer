@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All profiles</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f5f1; --card:#fff; --ink:#1d1c1a; --mute:#6b6861; --line:#e2dfd7; --good:#18794e; --bad:#b42318; --warn:#9a6700; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161514; --card:#201f1d; --ink:#ecebe7; --mute:#a09c93; --line:#34322e; --good:#4cc38a; --bad:#ff8a7a; --warn:#e2b340; } }
+  * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--ink); font:14px/1.45 system-ui, sans-serif; }
+  main { max-width:900px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:0; } h2 { font-size:16px; margin:0 0 10px; }
+  #top { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:6px 28px; padding:8px 16px; background:var(--card); }
+  #topFigs { display:flex; gap:28px; } #topFigs span { display:block; font-size:12px; color:var(--mute); } #topFigs b { font-size:18px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  @media (max-width:700px) { #top h1 { display:none; } #topFigs { flex:1; justify-content:space-between; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; overflow-x:auto; }
+  .bar { display:flex; gap:10px; } select, button { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; } th, td { padding:8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; } th:first-child, td:first-child { text-align:left; }
+  th { font-size:12px; color:var(--mute); } tr:last-child td { border-bottom:0; } .total td { font-weight:650; border-top:2px solid var(--line); }
+  a { color:inherit; } .good { color:var(--good); } .bad { color:var(--bad); } .mute { color:var(--mute); } i.dot { display:inline-block; width:10px; height:10px; border-radius:3px; margin-right:8px; }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; } button { cursor:pointer; } button.on { background:var(--ink); color:var(--bg); border-color:var(--ink); } .warn { color:var(--warn); }
+  .ico { vertical-align:-4px; border-radius:3px; margin-right:6px; } .ico.miss { display:none; }
+</style>
+<!--profiles-->
+</head>
+<body>
+<header id="top"><h1>Auction house margin monitor</h1><div id="topFigs"></div></header>
+<main>
+  <div class="card"><h2>Profit by profile</h2><table id="sum"><tr><td class="mute">Loading…</td></tr></table></div>
+  <details class="card" id="actBox" open>
+    <summary style="cursor:pointer"><b style="font-size:16px">Recent activity</b> <span class="mute" id="actHead"></span></summary>
+    <div class="tabs" id="actTabs"></div>
+    <div class="tablewrap" style="max-height:480px;overflow-y:auto"><table id="activity"></table></div>
+    <button id="actMore" hidden style="margin-top:8px"></button>
+    <div class="mute" style="font-size:12px;margin-top:8px">The last 14 days. Sales and expiries show when their mail arrived. The same item, handled the same way within 10 minutes, is one line.</div>
+  </details>
+  <div class="card"><h2>Characters</h2><p class="mute" style="margin:0 0 8px">A pasted log goes to the profile of the character that made the trade. A new character is also added when you paste its first log. Changes here only affect logs pasted from now on: trades already logged stay where they are.</p><table id="chars"></table>
+    <form id="addChar" class="bar" style="margin-top:12px;flex-wrap:wrap"><input id="cName" aria-label="Character name" placeholder="Character name" maxlength="40" required style="font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px"><select id="cProf" aria-label="Profile"></select><button>Add character</button></form><div id="cMsg" class="mute" role="status" style="margin-top:6px"></div></div>
+</main>
+<script>
+const coin = (c) => { const s = c < 0 ? '-' : ''; c = Math.abs(Math.round(c)); const g = Math.floor(c / 10000), v = Math.floor(c % 10000 / 100); return s + (g ? g + 'g ' : '') + (g || v ? v + 's ' : '') + c % 100 + 'c'; };
+const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const $ = (id) => document.getElementById(id), morph = (el, html) => { el.innerHTML = html; };
+const icon = (id) => `<img class="ico" src="/icon/${id}" width="18" height="18" alt="" loading="lazy" onerror="this.classList.add('miss')">`;
+/*activity*/
+let actSeen = '';
+async function loadActivity() { try { const t = await (await fetch('/profiles/activity')).text(); if (t === actSeen) return; actList = JSON.parse(t).list || []; actSeen = t; drawActivity(); } catch { /* still starting */ } }
+loadActivity(); setInterval(() => { if (!document.hidden) loadActivity(); }, 15e3);
+async function load() {
+  let d; try { d = await (await fetch('/profiles/totals')).json(); if (d.error) throw 0; } catch { document.getElementById('sum').innerHTML = '<tr><td class="mute">The profiles are still starting. Trying again…</td></tr>'; return setTimeout(load, 3000); }
+  const add = (k) => d.profiles.reduce((a, p) => a + p[k], 0);
+  const row = (name, f, cls) => `<tr class="${cls}"><td>${name}</td><td class="${tone(f('done'))}">${coin(f('done'))}</td><td>${coin(f('onSale'))}</td><td class="${tone(f('open'))}">${coin(f('open'))}</td><td>${coin(f('stock'))}</td><td>${f('nSold')}</td><td>${f('nFail')}</td></tr>`;
+  document.getElementById('sum').innerHTML = '<tr><th>Profile</th><th>Profit so far</th><th>On sale right now</th><th title="If everything listed sells, after the cut">Profit still to come</th><th title="What you paid for items not on auction">In inventory, paid</th><th>Sold</th><th>Failed</th></tr>' +
+    d.profiles.map((p) => row(`<i class="dot" style="background:${p.color}"></i><a href="/?profile=${p.id}">${esc(p.name)}</a>`, (k) => p[k], '')).join('') + row('All profiles', add, 'total');
+  document.getElementById('topFigs').innerHTML = `<div><span>Profit so far, all profiles</span><b class="${tone(add('done'))}">${coin(add('done'))}</b></div><div><span>On sale right now</span><b>${coin(add('onSale'))}</b></div>`;
+  document.getElementById('chars').innerHTML = Object.entries(d.chars).map(([c, id]) => `<tr><td>${esc(c)}</td><td><select data-c="${esc(c)}" aria-label="Profile of ${esc(c)}">${d.profiles.map((p) => `<option value="${p.id}" ${p.id === id ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select> <button type="button" data-del="${esc(c)}" aria-label="Delete ${esc(c)}">Delete</button></td></tr>`).join('') || '<tr><td class="mute">No characters yet.</td></tr>';
+  if (!document.getElementById('cProf').options.length) document.getElementById('cProf').innerHTML = d.profiles.map((p) => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+  known = d.chars;
+}
+let known = {};
+const say = (t) => { document.getElementById('cMsg').textContent = t; };
+const assign = (c, p) => fetch('/profiles/assign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [c]: p }) }).then(load);
+document.getElementById('chars').addEventListener('click', async (e) => { const c = e.target.dataset.del; if (!c) return; e.target.closest('tr').remove(); await assign(c, null); say(`${c} deleted. Its trades are still there, and its next log will ask which profile it belongs to.`); });
+document.getElementById('addChar').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const n = document.getElementById('cName'), c = n.value.trim(), s = document.getElementById('cProf');
+  if (!c) return;
+  if (Object.keys(known).some((k) => k.toLowerCase() === c.toLowerCase())) return say(`${c} is already in the list.`);
+  await assign(c[0].toUpperCase() + c.slice(1), s.value); n.value = ''; say(`${c} added to ${s.selectedOptions[0].text}.`);
+});
+document.getElementById('chars').addEventListener('change', (e) => e.target.dataset.c && fetch('/profiles/assign', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ [e.target.dataset.c]: e.target.value }) }));
+load();
+</script>
+</body>
+</html>

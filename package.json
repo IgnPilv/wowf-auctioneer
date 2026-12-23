@@ -4,6 +4,6 @@
   "license": "MIT",
   "private": true,
   "description": "Self-hosted auction house monitor and trade log for WoW Forever",
-  "scripts": { "start": "node server.js" },
+  "scripts": { "start": "node gateway.js" },
   "engines": { "node": ">=22.13" }
 }
