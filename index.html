@@ -47,19 +47,27 @@
   .grip { border:0; background:none; padding:0 4px 0 0; font-size:16px; line-height:1; color:var(--mute); cursor:grab; touch-action:none; }
   #watch.sorting, #watch.sorting * { cursor:grabbing !important; }
   #watch.wlist { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:2px 14px; } #watch.wlist:empty { display:none; }
-  .wrow { display:grid; grid-template-columns:20px 24px minmax(150px,2fr) 124px minmax(64px,.7fr) minmax(64px,.7fr) minmax(70px,.8fr) minmax(54px,.5fr) minmax(54px,.5fr) minmax(104px,.9fr) 24px 24px; gap:8px; align-items:center; padding:6px 0; cursor:pointer; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums; }
-  .wrow > :nth-child(n+5):nth-child(-n+10) { text-align:right; } .wrow.whead { font-size:12px; color:var(--mute); cursor:default; padding:8px 0 4px; }
+  .wrow { display:grid; grid-template-columns:20px 24px minmax(150px,2fr) 124px minmax(64px,.7fr) minmax(64px,.7fr) minmax(70px,.8fr) minmax(54px,.5fr) minmax(54px,.5fr) minmax(104px,.9fr) minmax(86px,.8fr) 24px 24px; gap:8px; align-items:center; padding:6px 0; cursor:pointer; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums; }
+  .wrow > :nth-child(n+5):nth-child(-n+11) { text-align:right; } .wrow.whead { font-size:12px; color:var(--mute); cursor:default; padding:8px 0 4px; }
   .witem { border-top:1px solid var(--line); } .witem:hover > .wrow, .witem.open > .wrow { background:color-mix(in srgb, var(--ink) 4%, transparent); }
   .wname { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .c-spark { height:26px; line-height:0; } .c-spark svg { display:block; } .whead .c-spark { height:auto; line-height:inherit; }
+  .livetag { font-size:11px; font-weight:600; color:var(--good); border:1px solid currentColor; border-radius:4px; padding:0 3px; margin-left:4px; }
   .wchip { display:inline-block; font-size:12px; padding:0 7px; border:1px solid var(--line); border-radius:6px; margin-left:4px; white-space:nowrap; } .wchip.warn { color:var(--warn); border-color:var(--warn); } .wchip.good { color:var(--good); }
   .tfig { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; } .tfig > div { background:rgba(127,127,127,.10); border-radius:8px; padding:10px 12px; } .tfig span { display:block; font-size:12px; color:var(--mute); }
   .tbar { display:flex; height:8px; border-radius:4px; overflow:hidden; margin-top:8px; background:var(--line); } .tbar i { display:block; }
   .attn { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); } .attn-t { flex:1; min-width:0; } .attn .wchip { margin-left:0; min-width:84px; text-align:center; }
   .wchip.bad { color:var(--bad); border-color:var(--bad); } tr.lot td { font-size:13px; }
+  .wname.tagged { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; } .wname.tagged b { grid-column:2; overflow:hidden; text-overflow:ellipsis; } .wname.tagged .ico { grid-row:1 / 3; } .wchip.tag { grid-column:2; justify-self:start; margin-left:0; font-size:11px; }
+  .t-winner { color:var(--good) !important; border-color:var(--good) !important; } .t-fast { color:var(--buy) !important; border-color:var(--buy) !important; } .t-slow { color:var(--mute) !important; } .t-stop { color:var(--bad) !important; border-color:var(--bad) !important; } .t-experimental { color:var(--warn) !important; border-color:var(--warn) !important; }
+  .tagpick { font-size:12px; color:var(--mute); margin-left:10px; } .tagpick button { font-size:12px; padding:1px 8px; margin:2px 0 2px 4px; } .tagpick button.on { font-weight:600; }
   .chev { transition:transform .12s; } .witem.open .chev { transform:rotate(90deg); }
   .wbody { padding:8px 0 14px; cursor:auto; }
   .witem.dragging { opacity:.55; outline:2px dashed var(--mute); outline-offset:-2px; }
-  @media (max-width:820px) { .wrow { grid-template-columns:20px 24px minmax(0,1fr) auto auto auto 24px 24px; } .c-spark, .c-px, .c-spd { display:none; } }
+  .wsort { all:unset; cursor:pointer; white-space:nowrap; } .wsort:hover, .wsort.on { color:var(--ink); } .wsort.on { font-weight:600; } .wsort:focus-visible { outline:2px solid var(--buy); outline-offset:2px; border-radius:2px; }
+  #watch.sorted .witem .grip { visibility:hidden; }
+  @media (max-width:1020px) and (min-width:821px) { .wrow { grid-template-columns:20px 24px minmax(120px,2fr) minmax(64px,.7fr) minmax(64px,.7fr) minmax(70px,.8fr) minmax(54px,.5fr) minmax(54px,.5fr) minmax(104px,.9fr) minmax(86px,.8fr) 24px 24px; } .c-spark { display:none; } }
+  @media (max-width:820px) { .wrow { grid-template-columns:20px 24px minmax(0,1fr) 72px 54px 100px 86px 24px 24px; } .c-spark, .c-px, .c-spd { display:none; } }
+  @media (max-width:640px) { .wrow { grid-template-columns:20px 24px minmax(0,1fr) 62px 82px 24px; gap:6px; } .c-margin, .wyours, .c-yours, .wrow > .chev, .whead > :last-child { display:none; } .witem .wname { white-space:normal; font-size:13px; line-height:1.25; overflow-wrap:anywhere; } .wname .ico { display:none; } .wname.tagged { display:block; } }
   .ico { display:inline-block; vertical-align:middle; border-radius:4px; border:1px solid var(--line); background:var(--line); object-fit:cover; margin-right:6px; }
   .ico.big { border-radius:6px; margin-right:8px; } .ico.miss { visibility:hidden; }
   #watchBox { margin-bottom:16px; } #watchBox:not([open]) > summary { margin-bottom:0 !important; }
@@ -109,7 +117,8 @@
   <div class="card" style="position:relative">
     <label>Check any item <input id="search" type="search" placeholder="Type an item name, e.g. arcanite bar" autocomplete="off" style="width:min(460px,100%)"></label>
     <div id="results"></div>
-    <label style="margin-top:10px">Trade log from the game <input id="logPaste" type="text" placeholder="In game press Copy log and Ctrl+C, then Ctrl+V anywhere on this page" autocomplete="off" style="width:min(460px,100%)"></label>
+    <label style="margin-top:10px">Paste from the game <input id="logPaste" type="text" placeholder="Trade log or price scan: Ctrl+V anywhere on this page" autocomplete="off" style="width:min(460px,100%)"></label>
+    <div class="mute" style="font-size:12px;margin-top:6px"><button id="listCopy" title="Puts the watched items on the clipboard. In game press Scan prices and paste them there.">Copy watched list</button> for the addon's Scan prices button. The addon remembers it; copy it again when the watched items change. <span id="listMsg" role="status"></span></div>
     <div id="logMsg" class="mute" role="status" style="font-size:12px;margin-top:4px"></div>
   </div>
 
@@ -120,6 +129,7 @@
   <details class="card" id="actBox">
     <summary style="cursor:pointer"><b style="font-size:16px">Recent activity</b> <span class="mute" id="actHead"></span></summary>
     <div class="tabs" id="actTabs"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:8px"><input id="actFind" type="search" aria-label="Search recent activity" placeholder="Search item, character or house" autocomplete="off" style="font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;width:min(320px,100%)"><span id="actFound" class="mute" role="status" style="font-size:12px"></span></div>
     <div class="tablewrap" style="max-height:480px;overflow-y:auto"><table id="activity"></table></div>
     <button id="actMore" hidden style="margin-top:8px"></button>
     <div class="mute" style="font-size:12px;margin-top:8px">The last 14 days. Sales and expiries show when their mail arrived. The same item, handled the same way within 10 minutes, is one line.</div>
@@ -144,6 +154,7 @@
     <summary style="cursor:pointer"><b style="font-size:16px">In inventory</b> <span class="mute" id="stockHead"></span></summary>
     <div class="tablewrap" style="margin-top:8px"><table id="stock"></table></div>
     <div class="mute" id="stockNote" style="font-size:12px;margin-top:6px"></div>
+    <div id="stockKept"></div>
   </details>
 
   <details class="card" id="tradesBox">
@@ -255,6 +266,8 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;
 const money = (c) => { if (c == null) return '–'; const s = c < 0 ? '-' : ''; c = Math.abs(Math.round(c)); if (c < 100) return s + c + 'c'; const g = Math.floor(c / 10000), sv = Math.floor(c % 10000 / 100); return s + (g ? g + 'g ' : '') + String(sv).padStart(g ? 2 : 1, '0') + 's'; };
 const pct = (m) => m == null ? '–' : (m * 100).toFixed(0) + '%';
 const ago = (sec) => { if (!sec) return '–'; const m = Math.round((Date.now() / 1000 - sec) / 60); return m < 90 ? m + ' min ago' : (m / 60).toFixed(1) + ' h ago'; };
+// marks a price that was read in game by the addon and is newer than the last scan
+const liveTag = (t) => t ? `<span class="livetag" title="Read in game ${ago(t)}. Used until this house has a newer scan.">live</span>` : '';
 // in-game icon of an item, served and cached by this server; hidden when Blizzard has none
 const icon = (id, px = 18) => `<img class="ico${px > 24 ? ' big' : ''}" src="/icon/${id}" width="${px}" height="${px}" alt="" loading="lazy" draggable="false" onerror="this.classList.add('miss')">`;
 const whLink = (id) => `<a class="mute" style="font-size:12px;margin-left:4px" title="Open on Wowhead (WoW Forever)" href="https://www.wowhead.com/forever/item=${id}" target="_blank" rel="noopener">Wowhead</a>`;
@@ -304,6 +317,9 @@ function morphNode(o, n) {
   if (input) { const v = untouched ? o.defaultValue : was; if (o.value !== v) o.value = v; }
   if (select) { const v = untouched ? defaultOpt(o) : was; if (o.value !== v) o.value = v; if (o.selectedIndex < 0) o.value = defaultOpt(o); }
 }
+// Making a new date format for every row of a long list is slow, so the two that lists use are made once.
+const dateText = (o) => { const f = new Intl.DateTimeFormat(undefined, o); return (ms) => (Number.isFinite(+ms) ? f.format(+ms) : '–'); };
+const dayTime = dateText({ day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }), weekTime = dateText({ weekday: 'short', hour: '2-digit', minute: '2-digit' });
 const getJson = async (url) => { const r = await (await fetch(url, { signal: AbortSignal.timeout(60e3) })).json(); if (r.error) throw new Error(r.error); return r; };
 
 let state, scanData, tab = 'persistent', list = '', sortK = 'flip', sortDir = -1;
@@ -337,7 +353,7 @@ function renderStatus() {
   morph($('status'), (state.lastPoll
     ? `Last check ${new Date(state.lastPoll).toLocaleTimeString()} · next in about ${next} min · checks every ${c.pollMinutes} min` + (state.lastPollError ? ` · <span class="bad">last check had an error: ${esc(state.lastPollError)}</span>` : '')
     : 'First check running…') + `<br>` +
-    (state.ages || []).map((a) => `<b>${a.faction}</b> prices scanned ${ago(a.prices)}${a.book ? `, order book ${ago(a.book)}` : ''}`).join(' · ') +
+    (state.ages || []).map((a) => `<b>${a.faction}</b> prices scanned ${ago(a.prices)}${a.live ? `, <b class="good">${a.live} live price${a.live === 1 ? '' : 's'}</b> from ${ago(a.liveAt)}` : ''}${a.book ? `, order book ${ago(a.book)}` : ''}`).join(' · ') +
     ` <button id="rescanAll" onclick="rescan()" style="margin-left:8px" ${rescanning ? 'disabled' : ''}>${rescanning ? 'Rescanning, up to a minute…' : 'Rescan prices now'}</button> <span class="mute">Blizzard publishes a new scan about once an hour. This page updates by itself.</span>` +
     (offSince && Date.now() - offSince > 12e3 ? `<br><b class="bad">No connection to the app since ${new Date(offSince).toLocaleTimeString()}.</b> The figures below may be out of date; it keeps trying.` : ''));
 }
@@ -420,11 +436,52 @@ async function drawSpark(id) {
   el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Lowest price on both houses over 7 days"><title>Last 7 days: lowest on ${state.cfg.sell} (orange) and on ${state.cfg.buy} (blue)</title>
     <polyline fill="none" stroke="var(--buy)" stroke-width="1.3" points="${pts(h.buy)}"/><polyline fill="none" stroke="var(--sell)" stroke-width="1.3" points="${pts(h.sell)}"/></svg>`;
 }
+// Profit so far per item, counted like the figure at the top: sold auctions after the cut, less the deposits lost on failed ones
+function itemProfits() {
+  const by = new Map();
+  for (const t of tradeData?.trades || []) {
+    const failed = t.status === 'expired' || t.status === 'cancelled'; if (!failed && t.status !== 'sold') continue;
+    const g = by.get(t.item_id) || by.set(t.item_id, { sold: 0, failed: 0, made: 0, lost: 0 }).get(t.item_id), q = t.qty || 1;
+    if (failed) { g.failed += q; g.lost += t.deposit || 0; continue; }
+    g.sold += q;
+    if (t.list_price != null && t.buy_price != null) g.made += Math.round((t.list_price * (1 - (tradeData.cuts[t.sell_house] ?? 0.05)) - t.buy_price) * q);
+  }
+  return by;
+}
+// Sorting by a column only changes what is shown; the order made by dragging stays saved and comes back on the third click.
+let watchSort = null;
+try { watchSort = JSON.parse(localStorage.getItem('watchSort') || 'null'); } catch {}
+function sortWatch(k) {
+  const first = k === 'name' ? 1 : -1;
+  watchSort = !k ? null : watchSort?.k !== k ? { k, dir: first } : watchSort.dir === first ? { k, dir: -first } : null;
+  localStorage.setItem('watchSort', JSON.stringify(watchSort));
+  renderWatch();
+}
+function watchInOrder() {
+  if (!watchSort) return state.watch;
+  const c = state.cfg, { k, dir } = watchSort, sums = k === 'profit' ? itemProfits() : null;
+  const val = (w) => {
+    if (k === 'name') return w.name;
+    if (k === 'profit') { const g = sums.get(w.id); return g ? g.made - g.lost : null; }
+    if (k === 'yours') return (tradeData?.trades || []).reduce((n, t) => n + (t.item_id === w.id && (t.status === 'listed' || t.status === 'holding') ? t.qty || 1 : 0), 0) || null;
+    const h = bestWay(w.rows.find((r) => r.region === c.home.region && r.set === c.home.set), c);
+    if (k === 'spd') return h?.tsm?.sold_per_day ?? null;
+    if (!h || h.net == null) return null; // shown as a dash
+    return k === 'buy' ? h.buy.minp : k === 'sell' ? h.sell.minp : h[k];
+  };
+  return state.watch.map((w) => ({ w, v: val(w) })).sort((a, b) => a.v == null || b.v == null ? (a.v == null) - (b.v == null) // items without a figure stay last
+    : dir * (k === 'name' ? a.v.localeCompare(b.v) : a.v - b.v)).map((x) => x.w);
+}
 // "Yours" cell: my open positions in the item, and whether my cheapest listing is still the lowest on the sell house
 function fillYours() {
   if (!state?.watch) return;
-  const c = state.cfg;
+  const c = state.cfg, sums = itemProfits();
   for (const w of state.watch) {
+    const pe = $('profit-' + w.id), g = sums.get(w.id);
+    if (pe) {
+      const v = g ? g.made - g.lost : 0;
+      pe.innerHTML = !g ? '<span class="mute">–</span>' : `<b class="${v > 0 ? 'good' : v < 0 ? 'bad' : ''}" title="${g.sold} sold for ${coin(g.made)} profit after the cut, less ${coin(g.lost)} of deposits lost on ${g.failed} failed">${v > 0 ? '+' : ''}${money(v)}</b>`;
+    }
     const el = $('yours-' + w.id); if (!el) continue;
     const mine = (tradeData?.trades || []).filter((t) => t.item_id === w.id && (t.status === 'listed' || t.status === 'holding'));
     const listed = mine.filter((t) => t.status === 'listed' && t.list_price), held = mine.length - listed.length;
@@ -445,38 +502,49 @@ function bestWay(h, c) { // sell on whichever house leaves more, bought on the o
   const back = Math.round(h.buy.minp * (1 - (c.cuts[c.buy] ?? 0.05)) - h.sell.minp);
   return h.net != null && back > h.net ? { ...h, net: back, margin: back / h.sell.minp, sellOn: c.buy } : { ...h, sellOn: c.sell };
 }
+// The group of a watched item, one each, set by hand in the opened row and saved in config.json (cfg.tags).
+const TAGS = {
+  winner: { name: 'Winner', tip: 'High profit each, and it keeps selling' },
+  fast: { name: 'Fast seller', tip: 'Sells many a day at a small profit each' },
+  slow: { name: 'Slow earner', tip: 'Makes a profit, but sells slowly or for little' },
+  stop: { name: 'Stop buying', tip: 'Loses gold or does not sell: sell what is left' },
+  experimental: { name: 'Experimental', tip: 'Being tried out, too few sales to tell' },
+};
 async function renderWatch() {
   if (watchDrag) return;
   const c = state.cfg;
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
-  const headRow = `<div class="wrow whead"><span></span><span></span><span>Item</span><span class="c-spark">7 days</span><span class="c-px">${cap(c.buy)} low</span><span class="c-px">${cap(c.sell)} low</span><span title="For one item, after the cut">Net</span><span>Margin</span><span class="c-spd" title="Region-wide sales per day">Sold/day</span><span>Yours</span><span></span><span></span></div>`;
-  morph($('watch'), (state.watch.length ? headRow : '') + state.watch.map((w) => {
+  const th = (k, label, cls = '', tip = '') => { const on = watchSort?.k === k; return `<span class="${cls}"><button class="wsort${on ? ' on' : ''}" title="${tip}Click to sort, again to reverse, a third time for your own order" onclick="sortWatch('${k}')">${label}${on ? (watchSort.dir < 0 ? ' ▾' : ' ▴') : ''}</button></span>`; };
+  const headRow = `<div class="wrow whead"><span>${watchSort ? '<button class="wsort" title="Back to your own order" aria-label="Back to your own order" onclick="sortWatch()">↺</button>' : ''}</span><span></span>${th('name', 'Item')}<span class="c-spark">7 days</span>${th('buy', cap(c.buy) + ' low', 'c-px')}${th('sell', cap(c.sell) + ' low', 'c-px')}${th('net', 'Net', '', 'For one item, after the cut. ')}${th('margin', 'Margin', 'c-margin')}${th('spd', 'Sold/day', 'c-spd', 'Region-wide sales per day. ')}${th('yours', 'Yours', 'c-yours', 'How many you have listed or held. ')}${th('profit', 'Profit so far', '', 'Your sales of this item after the cut, less deposits lost on failed listings. ')}<span></span><span></span></div>`;
+  $('watch').classList.toggle('sorted', !!watchSort);
+  morph($('watch'), (state.watch.length ? headRow : '') + watchInOrder().map((w) => {
     const home = bestWay(w.rows.find((r) => r.region === c.home.region && r.set === c.home.set), c), ok = home && home.net != null;
-    const fav = (c.favorites || []).includes(w.id), open = watchOpen.has(w.id), cls = ok ? (home.net > 0 ? 'good' : 'bad') : '';
+    const fav = (c.favorites || []).includes(w.id), tag = TAGS[c.tags?.[w.id]] ? c.tags[w.id] : null, open = watchOpen.has(w.id), cls = ok ? (home.net > 0 ? 'good' : 'bad') : '';
     const head = ok ? `
       <div class="stat">
         <div><span title="For ONE item">Net per unit, sold on ${home.sellOn}, after its ${Math.round((c.cuts[home.sellOn] ?? 0.05) * 100)}% cut</span><b class="big ${cls}">${money(home.net)}</b></div>
         <div><span>Margin on buy price</span><b class="big ${cls}">${pct(home.margin)}</b></div>
-        <div><span>Lowest on ${c.buy}</span><b class="big">${money(home.buy.minp)}</b> <span>${home.buy.qty} listed · scanned ${ago(home.buy.scanned)}</span></div>
-        <div><span>Lowest on ${c.sell}</span><b class="big">${money(home.sell.minp)}</b> <span>${home.sell.qty} listed · scanned ${ago(home.sell.scanned)}</span></div>
+        <div><span>Lowest on ${c.buy}</span><b class="big">${money(home.buy.minp)}</b> <span>${home.buy.qty} listed · ${home.buy.live ? 'read in game' : 'scanned'} ${ago(home.buy.scanned)}</span></div>
+        <div><span>Lowest on ${c.sell}</span><b class="big">${money(home.sell.minp)}</b> <span>${home.sell.qty} listed · ${home.sell.live ? 'read in game' : 'scanned'} ${ago(home.sell.scanned)}</span></div>
       </div>` : `<p class="warn">Not listed on both houses of the selected realm right now.</p>`;
     return `<div class="witem${open ? ' open' : ''}" data-wid="${w.id}">
-      <div class="wrow" title="Click to open, drag to rearrange">
+      <div class="wrow" title="Click to open${watchSort ? '' : ', drag to rearrange'}">
         <button class="grip" title="Drag to rearrange, or use the arrow keys" aria-label="Move ${esc(w.name)}">⠿</button>
         <button class="star ${fav ? 'on' : ''}" title="${fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="toggleFav(${w.id})">${fav ? '★' : '☆'}</button>
-        <span class="wname">${icon(w.id, 24)}<b>${esc(w.name)}</b></span>
+        <span class="wname${tag ? ' tagged' : ''}">${icon(w.id, 24)}<b title="${esc(w.name)}">${esc(w.name)}</b>${tag ? ` <span class="wchip tag t-${tag}" title="${TAGS[tag].tip}. Open the row to change the group">${TAGS[tag].name}</span>` : ''}</span>
         <span class="c-spark" data-keep data-key="spark" id="spark-${w.id}"></span>
-        <span class="c-px">${ok ? money(home.buy.minp) : '–'}</span>
-        <span class="c-px">${ok ? money(home.sell.minp) : '–'}</span>
+        <span class="c-px">${ok ? money(home.buy.minp) + liveTag(home.buy.live) : '–'}</span>
+        <span class="c-px">${ok ? money(home.sell.minp) + liveTag(home.sell.live) : '–'}</span>
         <span class="${cls}" title="${ok ? `Sold on ${home.sellOn}, after its cut` : ''}"><b>${ok ? (home.net > 0 ? '+' : '') + money(home.net) : '–'}</b></span>
-        <span>${ok ? pct(home.margin) : '–'}</span>
+        <span class="c-margin">${ok ? pct(home.margin) : '–'}</span>
         <span class="c-spd">${home?.tsm?.sold_per_day != null ? (+home.tsm.sold_per_day).toFixed(home.tsm.sold_per_day < 10 ? 1 : 0) : '–'}</span>
         <span class="wyours" data-keep data-key="yours" id="yours-${w.id}"></span>
+        <span data-keep data-key="profit" id="profit-${w.id}"></span>
         <button class="x chev" aria-expanded="${open}" aria-label="Details for ${esc(w.name)}" title="${open ? 'Close' : 'Open the chart and order book'}" onclick="toggleWatchRow(${w.id})">▸</button>
         <button class="x" title="Stop watching" onclick="unwatch(${w.id})">✕</button>
       </div>
       <div class="wbody" ${open ? '' : 'hidden'}>
-      <div style="margin-bottom:8px">${itemLink(w.id, w.name)} <button title="Fill the My trades form with this item and its current prices" style="font-size:12px;padding:1px 8px;margin-left:6px" onclick='logTradeFor(${w.id}, ${JSON.stringify(w.name).replace(/'/g, "&#39;")})'>＋ Log a trade</button></div>
+      <div style="margin-bottom:8px">${itemLink(w.id, w.name)} <button title="Fill the My trades form with this item and its current prices" style="font-size:12px;padding:1px 8px;margin-left:6px" onclick='logTradeFor(${w.id}, ${JSON.stringify(w.name).replace(/'/g, "&#39;")})'>＋ Log a trade</button> <span class="tagpick" role="group" aria-label="Group">Group: ${Object.entries(TAGS).map(([k, g]) => `<button class="${tag === k ? 'on t-' + k : ''}" aria-pressed="${tag === k}" title="${g.tip}${tag === k ? '. Click to remove the tag' : ''}" onclick="setTag(${w.id}, '${k}')">${g.name}</button>`).join('')}</span></div>
       ${head}
       <div data-keep data-key="chart" id="chart-${w.id}"></div>
       ${w.book && w.book.length ? `<div class="mute" style="font-size:12px;margin-top:8px">Order book on ${c.sell} (cheapest first)${state.ownHours >= 1 ? ` · tracked over ${state.ownHours.toFixed(0)} h: ${w.flow?.sold || 0} sold, ${w.flow?.cancelled || 0} cancelled, ${w.flow?.expired || 0} expired or unclear` : ''}</div>
@@ -513,7 +581,7 @@ $('watch').addEventListener('pointerdown', (e) => {
   e.preventDefault();
 });
 $('watch').addEventListener('pointermove', (e) => {
-  const d = watchDrag; if (!d || e.pointerId !== d.id) return;
+  const d = watchDrag; if (!d || e.pointerId !== d.id || watchSort) return; // a sorted list cannot be rearranged
   if (!d.on) { // a small movement first, so a plain click only opens the row
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
     d.on = true; d.card.classList.add('dragging'); $('watch').classList.add('sorting');
@@ -537,7 +605,7 @@ function endWatchDrag(e) {
 $('watch').addEventListener('pointerup', endWatchDrag);
 $('watch').addEventListener('pointercancel', endWatchDrag);
 $('watch').addEventListener('keydown', (e) => { // keyboard: arrow keys on the grip move the row one place
-  if (!e.target.classList?.contains('grip')) return;
+  if (watchSort || !e.target.classList?.contains('grip')) return;
   const card = e.target.closest('.witem'), back = e.key === 'ArrowLeft' || e.key === 'ArrowUp', fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
   if (!back && !fwd) return;
   e.preventDefault();
@@ -886,7 +954,7 @@ function renderScan() {
   $('scaninfo').innerHTML = `<b style="color:var(--ink)">${shown} item${shown === 1 ? '' : 's'} on this tab${shown > 300 ? ', the top 300 shown' : ''}.</b> ${esc(fl)} ` + esc($('scaninfo').textContent);
   $('scaninfo').append(`${scanData.region.toUpperCase()} ${scanData.label}, buy ${scanData.buy} → sell ${scanData.sell}, ${Math.round(scanData.cut * 100)}% cut. Daily history: ${scanData.days} days. Own hourly scans stored so far: ${scanData.hourlyScans}. Scanned ${ago(scanData.buyScanned)}.`);
   morph($('scan'), `<tr data-key="head-scan">${COLS.map(([k, n]) => `<th data-k="${k}" title="${['buyMin', 'sellMin', 'net', 'medNet', 'vendor', 'dep24', 'avgSale'].includes(k) ? 'For ONE item' : ''}">${k === 'bSoldDay' ? 'Sold/day ' + scanData.buy : k === 'oSoldDay' ? 'Sold/day ' + scanData.sell : n}${k === sortK ? (sortDir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}<th></th></tr>` +
-    rows.map((i) => `<tr data-key="${i.id}"><td><button class="star ${i.fav ? 'on' : ''}" title="${i.fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="toggleFav(${i.id})">${i.fav ? '★' : '☆'}</button></td><td>${icon(i.id)}<a href="#" title="Show on top and watch" onclick='watch(${i.id}, ${JSON.stringify(i.name).replace(/'/g, "&#39;")});return false'>${esc(i.name)}</a> <a class="mute" style="text-decoration:none" title="Open on Umbral Market" href="https://umbralmarket.com/forever/item/${i.id}" target="_blank" rel="noopener">↗</a>${whLink(i.id)}${inList && inList.get(i.id)?.note ? `<div class="mute" style="font-size:12px">${esc(inList.get(i.id).note)}${inList.get(i.id).qty && i.buyMin ? ` · about ${money(i.buyMin * inList.get(i.id).qty)} per crate on ${scanData.buy}, ${money(i.buyMin * inList.get(i.id).qty / inList.get(i.id).favor)} per Favor` : ''}</div>` : ''}${inList && inList.get(i.id)?.ah ? ahLine(inList.get(i.id)) : ''}</td><td title="${i.parts ? `Reliable ${i.parts.reliable} · Bad-day margin ${i.parts.downside} · Steady price ${i.parts.steady} · Low undercutting ${i.parts.undercut} · Liquidity ${i.parts.liquid} · Profit ${i.parts.profit}` : 'Needs a listing on both houses'}"><b class="${i.flip >= 70 ? 'good' : i.flip >= 45 ? 'warn' : 'bad'}">${i.flip ?? '–'}</b></td><td>${money(i.buyMin)}</td><td>${i.buyQty ?? '–'}</td><td>${money(i.sellMin)}</td><td>${i.sellN ?? '–'}</td>
+    rows.map((i) => `<tr data-key="${i.id}"><td><button class="star ${i.fav ? 'on' : ''}" title="${i.fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="toggleFav(${i.id})">${i.fav ? '★' : '☆'}</button></td><td>${icon(i.id)}<a href="#" title="Show on top and watch" onclick='watch(${i.id}, ${JSON.stringify(i.name).replace(/'/g, "&#39;")});return false'>${esc(i.name)}</a> <a class="mute" style="text-decoration:none" title="Open on Umbral Market" href="https://umbralmarket.com/forever/item/${i.id}" target="_blank" rel="noopener">↗</a>${whLink(i.id)}${inList && inList.get(i.id)?.note ? `<div class="mute" style="font-size:12px">${esc(inList.get(i.id).note)}${inList.get(i.id).qty && i.buyMin ? ` · about ${money(i.buyMin * inList.get(i.id).qty)} per crate on ${scanData.buy}, ${money(i.buyMin * inList.get(i.id).qty / inList.get(i.id).favor)} per Favor` : ''}</div>` : ''}${inList && inList.get(i.id)?.ah ? ahLine(inList.get(i.id)) : ''}</td><td title="${i.parts ? `Reliable ${i.parts.reliable} · Bad-day margin ${i.parts.downside} · Steady price ${i.parts.steady} · Low undercutting ${i.parts.undercut} · Liquidity ${i.parts.liquid} · Profit ${i.parts.profit}` : 'Needs a listing on both houses'}"><b class="${i.flip >= 70 ? 'good' : i.flip >= 45 ? 'warn' : 'bad'}">${i.flip ?? '–'}</b></td><td>${money(i.buyMin)}${liveTag(i.buyLive)}</td><td>${i.buyQty ?? '–'}</td><td>${money(i.sellMin)}${liveTag(i.sellLive)}</td><td>${i.sellN ?? '–'}</td>
       <td class="${i.net > 0 ? 'good' : 'bad'}">${money(i.net)}</td><td>${pct(i.margin)}</td><td title="${i.vendor == null ? 'No vendor price known' : i.buyMin != null && i.vendor > i.buyMin ? 'A vendor pays more than the lowest price on ' + scanData.buy : 'What a vendor pays for one'}" class="${i.vendor != null && i.buyMin != null && i.vendor > i.buyMin ? 'good' : ''}">${i.vendor == null ? (scanData.vendorFill?.running ? '…' : '–') : coin(i.vendor)}</td><td title="${i.vendor == null ? (scanData.vendorFill?.running ? 'Vendor price is still being fetched' : 'No vendor price known') : `Vendor pays ${coin(i.vendor)}; a 24-hour auction on ${scanData.sell} costs ${Math.round(scanData.depRate24 * 100)}% of that. Lost if it does not sell.`}">${i.dep24 == null ? (scanData.vendorFill?.running ? '…' : '–') : coin(i.dep24)}</td><td>${money(i.medNet)}</td><td>${pct(i.medMargin)}</td>
       <td>${i.both ? i.good + ' of ' + i.both : '–'}</td><td>${i.hBoth ? i.hGood + ' of ' + i.hBoth : '–'}</td><td title="Tracked: ${i.bSold} sold">${i.bSoldDay == null ? '–' : i.bSoldDay.toFixed(1)}</td><td title="Tracked: ${i.oSold} sold, ${i.oCancelled} cancelled, ${i.oExpired} expired or unclear">${i.oSoldDay == null ? '–' : i.oSoldDay.toFixed(1)}</td><td>${i.spd.toFixed(1)}</td><td>${money(i.avgSale)}</td><td></td></tr>`).join('') ||
     '<tr><td colspan="15" class="mute">Nothing passes the filters.</td></tr>');
@@ -901,6 +969,13 @@ async function toggleFav(id) {
   document.querySelectorAll(`#watch .star[onclick="toggleFav(${id})"], #trades .star[data-fav="${id}"]`).forEach((b) => { const on = state.cfg.favorites.includes(id); b.classList.toggle('on', on); b.textContent = on ? '★' : '☆'; b.title = on ? 'Remove from favorites' : 'Add to favorites'; });
   await post({ toggleFav: id });
 }
+async function setTag(id, tag) {
+  const t = { ...(state.cfg.tags || {}) }; // show at once, then save
+  if (t[id] === tag) { delete t[id]; tag = null; } else t[id] = tag;
+  state.cfg.tags = t;
+  renderWatch();
+  await post({ setTags: { [id]: tag } });
+}
 async function unwatch(id) { await post({ removeWatch: id }); loadState(); }
 async function settingsChanged(e) {
   if (e.target.id === 'region') fillSets();
@@ -914,12 +989,38 @@ async function settingsChanged(e) {
 ['region', 'set', 'buy', 'sell', 'cut'].forEach((id) => $(id).addEventListener('change', settingsChanged));
 ['minNet', 'minSpd', 'minSellN'].forEach((id) => $(id).addEventListener('input', renderScan));
 $('rescan').onclick = runScan; $('sSell').addEventListener('change', runScan);
-// ---- trade log copied out of the WoWF Auction Log addon: pasted anywhere on the page ----
+// ---- text copied out of the WoWF Auction Log addon, pasted anywhere on the page. Its first letters tell what it is ----
+async function addScan(text) {
+  $('logPaste').value = ''; $('logMsg').textContent = 'Loading the prices…';
+  try {
+    const r = await (await fetch('/api/live', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text }) })).json();
+    const house = `${esc(r.house)} house${r.elsewhere ? ` in ${esc(r.elsewhere)}, where ${esc(r.who)} plays` : ''}`, names = r.missing || [];
+    $('logMsg').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>`
+      : (!r.used ? `<span class="warn">Price scan from ${ago(r.t)} is older than the last hourly scan of the ${house} (${ago(r.scanned)}), so the page keeps using that one.</span>`
+        : !r.inUse ? `<span class="warn">Price scan saved, but it is for the ${house}, which is not the buy or sell house here.</span>`
+        : `<span class="good"><b>Price scan loaded:</b> ${r.n} item${r.n === 1 ? '' : 's'} on the ${house}, from ${ago(r.t)}${r.none ? `; ${r.none} of them not listed there now` : ''}.</span> Used until that house has a newer hourly scan.`)
+      + (r.noAnswer ? `<div class="warn">No answer from the game for ${r.noAnswer} item${r.noAnswer === 1 ? '' : 's'}; scan again to get ${r.noAnswer === 1 ? 'it' : 'them'}.</div>` : '')
+      + (names.length ? `<div class="warn">The addon does not know ${names.length} watched item${names.length === 1 ? '' : 's'} yet: ${esc(names.slice(0, 8).join(', '))}${names.length > 8 ? '…' : ''}. Press Copy watched list, then Paste new watched list in game.</div>` : '');
+    if (!r.error) await loadState();
+  } catch { $('logMsg').innerHTML = '<span class="bad">The page could not reach the server. Paste it again.</span>'; }
+  $('logMsg').scrollIntoView({ block: 'nearest' });
+}
+$('listCopy').onclick = async () => {
+  if (!state?.watch.length) { $('listMsg').textContent = 'Nothing is watched yet.'; return; }
+  const text = ['WFL1', ...state.watch.map((w) => `${w.id}:${w.name.replace(/[;|\r\n]/g, ' ')}`), 'END' + state.watch.length].join(';');
+  let ok = false;
+  try { await navigator.clipboard.writeText(text); ok = true; } catch { // the page is plain http, where browsers offer only the older way
+    const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0';
+    document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); $('listCopy').focus();
+  }
+  $('listMsg').innerHTML = ok ? `<b class="good">Copied ${state.watch.length} items.</b> In game press Scan prices, then Ctrl+V.` : 'The browser did not allow copying.';
+};
 const ahPost = async (body) => (await fetch('/api/ahlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 document.addEventListener('paste', async (e) => {
   const text = e.clipboardData?.getData('text') || '';
+  if (/^\s*WFP1;/.test(text)) { e.preventDefault(); return addScan(text); }
   if (!/^\s*WFA1;/.test(text)) {
-    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = '<span class="bad">That is not a log from the addon. Press Copy log in game, then Ctrl+C.</span>'; }
+    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = `<span class="bad">${/^\s*WFL1;/.test(text) ? 'That is the watched list. It goes into the addon: press Scan prices in game and paste it there.' : 'That is not a trade log or a price scan from the addon. Press Copy log or Scan prices in game, then Ctrl+C.'}</span>`; }
     return;
   }
   e.preventDefault();
@@ -993,7 +1094,7 @@ async function loadTrades() {
   tradeData = r; renderTrades(); redrawPositions();
 }
 // the watched-item graphs show my positions, so redraw them when the trade log changes
-function redrawPositions() { if (!state?.watch) return; fillYours(); for (const w of state.watch) if (watchOpen.has(w.id)) drawChart(w.id).catch(() => {}); }
+function redrawPositions() { if (!state?.watch) return; fillYours(); if (watchSort?.k === 'profit' || watchSort?.k === 'yours') renderWatch(); for (const w of state.watch) if (watchOpen.has(w.id)) drawChart(w.id).catch(() => {}); }
 // ---- items bought and not on auction: what the trade log says, and where the addon last saw them ----
 // ---- where to sell: one house, or whichever pays more for each item. Buying is always wherever it is cheapest. ----
 const KINDS = { '': ['All', 'The best way to make money on each item.'], flip: ['Between houses', 'Buy on one house, sell at the lowest price of the other.'], under: ['Underpriced', 'The cheapest listing is well below the usual price on the same house. Buy it and put it back up there. Often only one or two pieces at that price.'], dip: ['Price dip', 'The price dropped suddenly on the whole house, below its usual level of the last 14 days. Buy, keep it, sell when the price is back. It may not come back.'] };
@@ -1048,7 +1149,7 @@ let whereTimer; $('tItem').addEventListener('input', () => { clearTimeout(whereT
 for (const id of ['dNet', 'dSpd']) $(id).addEventListener('change', loadDeals);
 (function begin() { if (!state) return setTimeout(begin, 200);
   for (const id of ['tSellH', 'rHouse', 'sSell', 'tmSell']) { const was = $(id).value, o = myHouses(); $(id).innerHTML = o.map((h) => `<option>${h}</option>`).join(''); $(id).value = o.includes(was) ? was : o[0]; } sellPick = ['best', ...myHouses()].includes(localStorage.getItem('sellPick')) ? localStorage.getItem('sellPick') : 'best'; if (sellPick !== 'best') $('sSell').value = sellPick; drawPick(); if (tradeData) renderStock(tradeData); loadDeals(); })();
-let stockItems = [];
+let stockItems = [], keepOpen = null; // keepOpen: the item whose "how many" box is open
 function renderStock(d) {
   const by = new Map(), get = (id, name) => by.get(id || name) || by.set(id || name, { id, name, rows: [], where: [], seen: 0 }).get(id || name);
   for (const t of d.trades) if (t.status === 'holding' || ((t.status === 'expired' || t.status === 'cancelled') && !t.relisted)) get(t.item_id, t.item).rows.push(t);
@@ -1056,6 +1157,12 @@ function renderStock(d) {
   for (const s of d.stock || []) for (const [id, n] of Object.entries(s.items)) {
     const e = get(+id, names.get(+id));
     n.forEach((k, i) => { if (k) { e.seen += k; e.where.push(`${esc(s.who)}: ${k} ${PLACE[i]}`); } });
+  }
+  // Taken out by hand: the addon still sees those pieces in the bags, so they are left out of what it saw beyond the log.
+  for (const [k, e] of by) {
+    const own = (d.kept || []).filter((t) => (e.id ? t.item_id === e.id : t.item === e.name)).reduce((a, t) => a + (t.qty || 1), 0), n = e.rows.reduce((a, t) => a + (t.qty || 1), 0);
+    e.own = Math.min(own, Math.max(0, e.seen - n)); e.seen -= e.own;
+    if (!n && !e.seen) by.delete(k);
   }
   const qty = (e) => e.rows.reduce((a, t) => a + (t.qty || 1), 0), paid = (e) => e.rows.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0);
   stockItems = [...by.values()].sort((a, b) => (b.rows.length > 0) - (a.rows.length > 0) || paid(b) - paid(a) || a.name.localeCompare(b.name));
@@ -1078,14 +1185,31 @@ function renderStock(d) {
     stockItems.map((e, i) => {
       const n = qty(e), gain = e.paid != null && e.worth != null ? e.worth - e.paid : null, failed = e.rows.filter((t) => t.status !== 'holding').length;
       const where = e.where.length ? e.where.join(', ') : counted ? 'not seen by the addon yet: may be in the bank or in mail not opened since' : '';
-      const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `addon saw ${e.seen} of ${n}` : `addon saw ${e.seen}, ${e.seen - n} more than logged`;
-      return `<tr data-key="${esc(String(e.id || e.name))}"><td style="text-align:left;white-space:normal">${e.id ? icon(e.id) : ''}<b>${e.n} × ${esc(e.name)}</b>${e.id ? whLink(e.id) : ''}${[where, diff, failed ? `${failed} came back unsold` : ''].filter(Boolean).map(small).join('')}${n ? `<div style="margin-top:4px"><button style="padding:1px 8px;font-size:12px" onclick="stockOpen(${i})">${failed === e.rows.length ? 'Relist' : 'Set a price'}</button></div>` : ''}</td>
+      const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `addon saw ${e.seen} of ${n}` : `addon saw ${e.seen}, ${e.seen - n} more than logged`, own = e.own ? `not counting ${e.own} you removed` : '', key = String(e.id || e.name);
+      return `<tr data-key="${esc(String(e.id || e.name))}"><td style="text-align:left;white-space:normal">${e.id ? icon(e.id) : ''}<b>${e.n} × ${esc(e.name)}</b>${e.id ? whLink(e.id) : ''}${[where, diff, own, failed ? `${failed} came back unsold` : ''].filter(Boolean).map(small).join('')}<div style="margin-top:4px">${n ? `<button style="padding:1px 8px;font-size:12px" onclick="stockOpen(${i})">${failed === e.rows.length ? 'Relist' : 'Set a price'}</button> ` : ''}${keepOpen === key ? `<span style="font-size:12px;white-space:nowrap">Remove <input type="number" id="keepN" min="1" max="${e.n}" value="1" aria-label="How many to remove" style="width:64px;padding:1px 6px" onkeydown="if(event.key==='Enter')stockKeep(${i}, this.value)"> of ${e.n} <button style="padding:1px 8px;font-size:12px" onclick="stockKeep(${i}, $('keepN').value)">Remove</button> <button style="padding:1px 8px;font-size:12px" onclick="keepOpen=null;renderStock(tradeData)">Cancel</button></span>` : `<button style="padding:1px 8px;font-size:12px" title="You keep it: it leaves the inventory and what you paid is not counted. You can put it back." onclick="stockRemove(${i})">Remove</button>`}</div></td>
         <td><b>${e.worth == null ? 'unknown' : coin(e.worth)}</b>${small(e.now != null ? `${coin(e.now)} each on ${e.pick.h}` : e.vendor != null ? `none on ${sellPick === 'best' ? 'either house' : sellPick}: vendor price` : 'no price found')}</td>
         <td>${gain == null ? '' : `<b class="${gain > 0 ? 'good' : 'bad'}">${coin(gain)}</b>`}${small(!n ? 'not logged as held' : e.paid == null ? 'buy price unknown' : `paid ${coin(e.paid)}${e.n > 1 ? `, ${coin(Math.round(e.paid / e.n))} each` : ''}`)}</td>
         <td style="text-align:left">${e.opts.map((o) => `<div style="margin:2px 0">${o.net == null ? `<span class="mute">${cap(o.h)}: none listed</span>` : `${n && e.rows.some((t) => t.status === 'holding') ? `<button style="padding:1px 8px;font-size:12px" onclick="stockOpen(${i}, '${o.h}')">Sell on ${o.h}</button>` : cap(o.h)} <b class="${o === e.top ? 'good' : ''}">${coin(o.net)}</b>${o === e.top && e.opts.filter((x) => x.net != null).length > 1 ? ' <span class="good" style="font-size:12px">pays more</span>' : ''}`}</div>`).join('')}</td></tr>`;
     }).join(''));
+  renderKept(d);
   $('stockNote').innerHTML = counted ? 'Last seen by the addon: ' + d.stock.map((s) => `${esc(s.who)} ${['bags', 'bank', 'mailbox'].map((p, i) => (s.at[i] ? `${p} ${ago(s.at[i])}` : '')).filter(Boolean).join(', ')}`).join('; ') + '. Soulbound items are not counted.'
     : stockItems.length ? 'From your trade log. The next log you paste from the addon also shows which character has each item.' : '';
+}
+// Taken out of the inventory because I keep it: neither stock nor cost. One piece goes at once, of several it asks how many.
+function stockRemove(i) {
+  const e = stockItems[i]; if (!e) return;
+  if (e.n === 1) return stockKeep(i, 1);
+  keepOpen = String(e.id || e.name); renderStock(tradeData); $('keepN')?.select();
+}
+function stockKeep(i, count) {
+  const e = stockItems[i], n = Math.round(+count); if (!e) return;
+  if (!(n >= 1 && n <= e.n)) { $('keepN')?.focus(); return; }
+  keepOpen = null; tradePost({ keep: { item_id: e.id || null, item: e.name, qty: n } });
+}
+function renderKept(d) {
+  const k = d.kept || [];
+  morph($('stockKept'), !k.length ? '' : `<details data-key="kept" style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Removed by you <span class="mute">${k.reduce((a, t) => a + (t.qty || 1), 0)}, cost not counted</span></summary>` +
+    k.map((t) => `<div data-key="${t.id}" style="margin:4px 0;font-size:13px">${t.item_id ? icon(t.item_id) : ''}${t.qty || 1} × ${esc(t.item)} <span class="mute">${t.buy_price != null ? `paid ${coin(t.buy_price * (t.qty || 1))}` : 'price not logged'}</span> <button style="padding:1px 8px;font-size:12px" onclick="tradePost({unkeep:${t.id}})">Put back</button></div>`).join('') + '</details>');
 }
 function stockOpen(i, house) {
   const e = stockItems[i]; if (!e) return;
@@ -1108,13 +1232,20 @@ function actSum(all) { // what one day came to; mail that matched nothing in My 
   const unknown = list.some((e) => e.kind === 'sold' && e.profit == null), parts = ['sold', 'bought', 'listed', 'expired', 'cancelled'].filter(n).map((k) => `${n(k)} ${ACT[k][0].toLowerCase()}${k === 'sold' ? ` (profit <span class="${p > 0 ? 'good' : p < 0 ? 'bad' : ''}">${coin(p)}</span>${unknown ? ', some unknown' : ''})` : ''}`);
   return parts.join(', ');
 }
+// Search: every typed word has to be in the item, character, house, profile or kind of the line
+const actPlain = (x) => String(x).toLowerCase().replace(/[\u2018\u2019]/g, "'");
+function actMatch() {
+  const words = actPlain($('actFind').value).split(/\s+/).filter(Boolean);
+  return !words.length ? null : actList.filter((e) => { const text = actPlain([e.item, e.who, e.house, e.name, ACT[e.kind][0], e.hand && 'entered by hand'].filter(Boolean).join(' ')); return words.every((w) => text.includes(w)); });
+}
 function drawActivity() {
-  const show = actList.filter((e) => !actKind || (actKind === 'back' ? e.kind === 'expired' || e.kind === 'cancelled' : e.kind === actKind)), small = (x) => (x ? `<div class="mute" style="font-size:12px;white-space:normal">${x}</div>` : '');
+  const found = actMatch(), pool = found || actList;
+  const show = pool.filter((e) => !actKind || (actKind === 'back' ? e.kind === 'expired' || e.kind === 'cancelled' : e.kind === actKind)), small = (x) => (x ? `<div class="mute" style="font-size:12px;white-space:normal">${x}</div>` : '');
   $('actTabs').innerHTML = Object.entries(ACT_TABS).map(([k, n]) => `<button class="${k === actKind ? 'on' : ''}" aria-pressed="${k === actKind}" onclick="actKind='${k}';actMax=30;drawActivity()">${n}</button>`).join('');
   let day = '';
   const seen = new Map();
   const rows = show.slice(0, actMax).map((e) => {
-    const d = actDay(e.t), head = d === day ? '' : `<tr data-key="${d}"><td colspan="4" style="text-align:left;white-space:normal;padding-top:14px"><b>${d}</b> <span class="mute">${actSum(actList.filter((x) => actDay(x.t) === d))}</span></td></tr>`; day = d;
+    const d = actDay(e.t), head = d === day ? '' : `<tr data-key="${d}"><td colspan="4" style="text-align:left;white-space:normal;padding-top:14px"><b>${d}</b> <span class="mute">${actSum(pool.filter((x) => actDay(x.t) === d))}</span></td></tr>`; day = d;
     const each = e.total == null ? null : Math.round(e.total / e.qty), many = e.qty > 1 && each != null ? `, ${coin(each)} each` : '', base = [e.profile, e.kind, e.id || e.item, e.house, e.who, each, e.from].join(), i = seen.get(base) || 0; seen.set(base, i + 1);
     const info = [e.name && `<i class="dot" style="background:${e.color}"></i>${esc(e.name)}`, e.who && esc(e.who), e.house && (e.kind === 'bought' ? 'from ' : 'on ') + e.house, e.kind === 'listed' && e.hours && `for ${e.hours} h`, e.hand && 'entered by hand', e.open && '<span class="warn">not fully matched in My trades</span>'].filter(Boolean).join(' · ');
     const money = e.kind === 'sold' ? [e.profit == null ? '<span class="mute">profit unknown</span>' : `<b class="${e.profit > 0 ? 'good' : e.profit < 0 ? 'bad' : ''}">${e.profit > 0 ? '+' : ''}${coin(e.profit)}</b>`, e.total == null ? '' : `sold for ${coin(e.total)}${many}`]
@@ -1123,11 +1254,13 @@ function drawActivity() {
       : [e.deposit ? `<span class="bad">-${coin(e.deposit)}</span>` : '', [e.deposit ? 'deposit lost' : '', each == null ? '' : `was ${coin(each)}${e.qty > 1 ? ' each' : ''}`].filter(Boolean).join(', ')];
     return head + `<tr data-key="${esc(base)}:${i}"><td class="mute" style="text-align:left;vertical-align:top" title="${new Date(e.t).toLocaleString()}">${actTime(e.t)}</td><td class="${ACT[e.kind][1]}" style="text-align:left;vertical-align:top">${ACT[e.kind][0]}</td><td style="text-align:left;white-space:normal;vertical-align:top">${e.id ? icon(e.id) : ''}${e.qty} × ${esc(e.item)}${small(info)}</td><td style="vertical-align:top;white-space:normal">${money[0]}${small(money[1])}</td></tr>`;
   }).join('');
-  morph($('activity'), rows || `<tr data-key="none"><td class="mute" style="text-align:left;white-space:normal">${actKind ? 'Nothing of this kind' : 'Nothing'} in the last 14 days. Paste the addon's log or add a trade, and it appears here.</td></tr>`);
+  $('actFound').innerHTML = found ? (found.length ? 'Found: ' + (actSum(found) || 'only trades not fully matched in My trades') : 'No matches') : '';
+  morph($('activity'), rows || (found ? `<tr data-key="nomatch"><td class="mute" style="text-align:left;white-space:normal">${found.length ? 'No matches of this kind. Choose All to see the others.' : 'Nothing in the last 14 days matches this search.'}</td></tr>` : '') || `<tr data-key="none"><td class="mute" style="text-align:left;white-space:normal">${actKind ? 'Nothing of this kind' : 'Nothing'} in the last 14 days. Paste the addon's log or add a trade, and it appears here.</td></tr>`);
   $('actMore').hidden = show.length <= actMax; $('actMore').textContent = `Show more (${show.length - actMax} left)`;
   const today = actList.filter((e) => actDay(e.t) === 'Today'), l = actList[0];
   $('actHead').innerHTML = today.length ? 'today: ' + actSum(today) : l ? `last: ${ACT[l.kind][0].toLowerCase()} ${l.qty} × ${esc(l.item)}, ${actDay(l.t)} ${actTime(l.t)}` : 'nothing in the last 14 days';
 }
+$('actFind').addEventListener('input', () => { actMax = 30; drawActivity(); });
 $('actMore').addEventListener('click', () => { actMax += 50; drawActivity(); });
 // </activity>
 if (localStorage.getItem('actBoxOpen') === '1') $('actBox').open = true;
@@ -1169,25 +1302,25 @@ function renderTrades() {
       <td title="Lowest on ${esc(t.backHouse || '')} now: ${coin(t.backPrice)}, less that house's cut">${t.status === 'sold' ? '–' : backNet == null ? '<span class="mute">not listed there</span>' : `${coin(backNet)}<div style="font-size:12px" class="${backNet >= (t.buy_price || 0) ? 'good' : 'bad'}">${t.buy_price != null ? coin(backNet - t.buy_price) + ' vs cost' : ''}</div>`}</td>
       <td>${net == null ? '–' : `<span class="${net > 0 ? 'good' : 'bad'}">${coin(net)}</span>`}</td>
       <td title="The deposit is lost if this auction expires; you keep the item">${t.status === 'listed' && t.deposit ? `<span class="bad">${coin(-t.deposit)}</span>` : '–'}</td>
-      <td style="white-space:nowrap">${t.status === 'sold' ? '<b class="good">✓ Succeeded</b>' : t.status === 'expired' || t.status === 'cancelled' ? '<b class="bad">✗ Failed</b>' + (t.relisted ? ' <span class="mute">relisted</span>' : ` <button title="The item goes back up: adds a fresh held row for it, ready to list at a new price" style="padding:1px 8px" onclick="tradePost({relist:${t.id}})">↻ Relist</button>`) : t.maybeSold ? '<b class="warn">● possibly sold</b> ' : t.maybeExpired ? '<b class="warn">● possibly expired</b> ' : ''}
+      <td style="white-space:nowrap">${t.status === 'sold' ? '<b class="good">✓ Succeeded</b>' : t.status === 'expired' || t.status === 'cancelled' ? '<b class="bad">✗ Failed</b>' + (t.relisted ? ` <span class="mute">${t.relisted === 2 ? 'removed from inventory' : 'relisted'}</span>` : ` <button title="The item goes back up: adds a fresh held row for it, ready to list at a new price" style="padding:1px 8px" onclick="tradePost({relist:${t.id}})">↻ Relist</button>`) : t.maybeSold ? '<b class="warn">● possibly sold</b> ' : t.maybeExpired ? '<b class="warn">● possibly expired</b> ' : ''}
         ${t.status === 'listed' || t.status === 'holding' ? `<button class="okbtn" title="It sold" onclick="tradePost({update:{id:${t.id},status:'sold'}})">✓ Sold</button> <button class="failbtn" title="It expired without selling: the deposit is lost" onclick="tradePost({update:{id:${t.id},status:'expired'}})">✗ Failed</button>` : `<button class="x" title="Undo: back to listed" onclick="tradePost({update:{id:${t.id},status:'listed'}})">undo</button>`}
-        ${t.closed ? `<div class="mute" style="font-size:12px">${new Date(t.closed).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}</td>
+        ${t.closed ? `<div class="mute" style="font-size:12px">${dayTime(t.closed)}</div>` : ''}</td>
       <td><select onchange="tradePost({update:{id:${t.id},status:this.value}})">${d.statuses.map((s) => `<option value="${s}" ${s === t.status ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`).join('')}</select></td>
       <td>${result == null ? '–' : `<b class="${result > 0 ? 'good' : 'bad'}">${coin(result)}</b>`}</td>
       <td style="text-align:left;white-space:normal;font-size:12px">${book}</td>
       <td style="text-align:left"><input type="text" maxlength="200" value="${esc(t.note || '').replace(/"/g, '&quot;')}" placeholder="add a comment" title="Saved when you press Enter or click away" style="width:200px" onchange="tradePost({update:{id:${t.id},note:this.value}})"></td>
-      <td class="mute" style="white-space:nowrap">${new Date(t.created).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+      <td class="mute" style="white-space:nowrap">${dayTime(t.created)}</td>
       <td style="white-space:nowrap" title="Time added plus the ${t.hours || 24}-hour listing length. Approximate: it counts from when the row was logged, not from when the auction was posted.">${t.status === 'listed' ? expiryText(t) : '–'}</td>
       <td><button class="x" title="Edit prices" onclick="editTrade(${t.id})">✎</button><button class="x" title="Delete this row" onclick="if(confirm('Delete this row?'))tradePost({delete:${t.id}})">✕</button></td></tr>`;
     return { t, q, net, html, backVal };
   });
-  const failedRows = d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled'), nFail = failedRows.length, nRelisted = failedRows.filter((t) => t.relisted).length;
+  const failedRows = d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled'), nFail = failedRows.length, nRelisted = failedRows.filter((t) => t.relisted === 1).length, nKept = failedRows.filter((t) => t.relisted === 2).length;
   const done = realized - lost, best = done + openNet, worst = done - openDep, worstCash = worst - invested + scrap;
   morph($('topFigs'), `<div title="${nSold} sold for ${coin(realized)} profit, less ${coin(lost)} of deposits lost on failed listings"><span>Profit so far</span><b class="${tone(done)}">${coin(done)}</b></div>
     <div title="${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell"><span>On sale right now</span><b>${coin(openList)}</b></div>`);
   morph($('tTotalsOld'), d.trades.length ? `
     <div><span>Profit so far</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold for ${coin(realized)} profit, ${coin(lost)} of deposits lost on failed listings</span></div>
-    <div><span>Failed so far</span><b class="big ${lost ? 'bad' : ''}">${nFail} auction${nFail === 1 ? '' : 's'}</b><span><b class="${lost ? 'bad' : ''}">${coin(lost)}</b> of deposits lost${nFail ? `, ${coin(Math.round(lost / nFail))} each on average` : ''}${nRelisted ? ` · ${nRelisted} relisted` : ''}${nFail - nRelisted > 0 ? ` · ${nFail - nRelisted} still in your bags` : ''}${nSold + nFail ? ` · ${Math.round(nFail / (nSold + nFail) * 100)}% of finished auctions` : ''}</span></div>
+    <div><span>Failed so far</span><b class="big ${lost ? 'bad' : ''}">${nFail} auction${nFail === 1 ? '' : 's'}</b><span><b class="${lost ? 'bad' : ''}">${coin(lost)}</b> of deposits lost${nFail ? `, ${coin(Math.round(lost / nFail))} each on average` : ''}${nRelisted ? ` · ${nRelisted} relisted` : ''}${nKept ? ` · ${nKept} removed from inventory` : ''}${nFail - nRelisted - nKept > 0 ? ` · ${nFail - nRelisted - nKept} still in your bags` : ''}${nSold + nFail ? ` · ${Math.round(nFail / (nSold + nFail) * 100)}% of finished auctions` : ''}</span></div>
     <div><span>Best case profit: everything listed sells</span><b class="big ${tone(best)}">${coin(best)}</b><span>${coin(done)} so far + ${coin(openNet)} still to come; deposits come back</span></div>
     <div><span>Second worst case: nothing more sells, leftovers resold on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big ${tone(worst - invested + resale)}">${coin(worst - invested + resale)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(resale)} from reselling them at today's lowest price there, after that house's cut${noBack ? ` (${noBack} rows have no listing there: vendor price used)` : ''}. Relisting deposits are not counted</span></div>
     <div><span>Worst case profit: nothing more sells</span><b class="big ${tone(worstCash)}">${coin(worstCash)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(scrap)} from vendoring them${noVendor ? ` (${noVendor} rows have no vendor price)` : ''}. If you keep the items instead of vendoring: ${coin(worst)} in cash results, with ${coin(invested)} of stock in your bags</span></div>
@@ -1271,7 +1404,7 @@ function renderTrades() {
   tradeGroups = [...groups.keys()];
   const avg = (list, f) => { const v = list.map(f).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
   const qsum = (g) => g.reduce((n, r) => n + r.q, 0);
-  const day = (ms) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const day = (ms) => dayTime(ms);
   const HEADS = {
     open: ['Units', 'Paid → listed, each', 'Against market', 'If all sell', 'Ends (approx.)'],
     sold: ['Units', 'Paid → sold at, each', '', 'Profit', 'Last sold'],
@@ -1287,7 +1420,7 @@ function renderTrades() {
     const toCome = live.reduce((a, r) => a + (r.net || 0), 0), dep = live.reduce((a, r) => a + (r.t.deposit || 0), 0);
     const nMS = g.filter((r) => r.t.maybeSold).length, nME = g.filter((r) => r.t.maybeExpired).length;
     const sub = tradeTab === 'open' ? [live.length && `${qsum(live)} listed`, nMS && `<b class="warn">● ${nMS} possibly sold</b>`, nME && `<b class="warn">● ${nME} possibly expired</b>`, nH && `${nH} not listed yet`].filter(Boolean).join(' · ')
-      : tradeTab === 'failed' ? [g.filter((r) => r.t.relisted).length && `${g.filter((r) => r.t.relisted).length} relisted`, g.filter((r) => !r.t.relisted).length && `${g.filter((r) => !r.t.relisted).length} still in your bags`].filter(Boolean).join(' · ') : '';
+      : tradeTab === 'failed' ? [g.filter((r) => r.t.relisted === 1).length && `${g.filter((r) => r.t.relisted === 1).length} relisted`, g.filter((r) => r.t.relisted === 2).length && `${g.filter((r) => r.t.relisted === 2).length} removed from inventory`, g.filter((r) => !r.t.relisted).length && `${g.filter((r) => !r.t.relisted).length} still in your bags`].filter(Boolean).join(' · ') : '';
     const cheapest = live.length ? live.reduce((a, r) => (r.t.list_price < a.list_price ? r.t : a), live[0].t) : null;
     const res = resultOf(g), lastClosed = Math.max(...g.map((r) => r.t.closed || 0));
     const head = `<tr class="grp" data-key="g:${esc(name)}" data-g="${gi}" onclick="toggleGroup(${gi})" style="cursor:pointer;background:rgba(127,127,127,.10)">
@@ -1367,7 +1500,7 @@ function renderAnalytics(d, s) {
 const expiryAt = (t) => (t.listed_at || t.created) + (t.hours || 24) * 3600e3;
 function expiryText(t) {
   const at = expiryAt(t), left = (at - Date.now()) / 3600e3;
-  const when = new Date(at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const when = weekTime(at);
   return left <= 0 ? `<span class="warn">${when} · should have ended ${(-left).toFixed(1)} h ago</span>`
     : `${when} <span class="${left < 3 ? 'warn' : 'mute'}">· ${left < 1 ? Math.round(left * 60) + ' min' : left.toFixed(1) + ' h'} left</span>`;
 }
@@ -1757,7 +1890,7 @@ $('search').addEventListener('input', () => { clearTimeout(searchTimer); searchT
 $('search').addEventListener('keydown', (e) => { if (e.key === 'Enter' && found.length) pick(0); });
 (async function start() {
   try { await loadState(true); } catch { $('status').textContent = 'The app does not answer yet; trying again…'; setTimeout(start, 5000); return; }
-  runScan().catch(() => {}); loadTrades().catch(() => {});
+  loadTrades().catch(() => {}); runScan().catch(() => {}); // your own figures first
   setInterval(sync, 5000);
   setInterval(tick, 60e3);
   // "possibly expired" depends on the time as well, so the log is checked against the order book every few minutes too

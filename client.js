@@ -10,6 +10,7 @@
     for (const k of ['getItem', 'setItem', 'removeItem']) { const f = Storage.prototype[k]; Storage.prototype[k] = function (key, ...a) { const v = f.call(this, `${cur}:${key}`, ...a); return k === 'getItem' && v === null && cur === D.first ? f.call(this, key) : v; }; } // the first profile starts with what the page remembered before there were profiles
     window.fetch = async (url, opts) => {
       if (url === '/api/ahlog' && opts?.method === 'POST') { const b = JSON.parse(opts.body); if (b.text) return new Response(JSON.stringify(await addLog(b.text))); }
+      if (url === '/api/live' && opts?.method === 'POST') return new Response(JSON.stringify(await addScan(JSON.parse(opts.body).text)));
       return real(String(url).startsWith('/api/') ? `/p/${cur}${url}` : url, opts);
     };
   }
@@ -17,11 +18,16 @@
   // ---- pasted logs: each entry goes to its character's profile, whatever profile is open ----
   async function addLog(text) {
     let r = await post('/profiles/ahlog', { text });
-    if (r.needs) { if (!await askProfiles(r.needs)) return { error: 'Nothing was added. Paste the log again when you know which profile it belongs to.' }; r = await post('/profiles/ahlog', { text }); }
+    if (r.needs) { if (!await askProfiles(r.needs)) return { error: 'Nothing was added. Paste it again when you know which profile it belongs to.' }; r = await post('/profiles/ahlog', { text }); }
     if (r.error) return r;
     const others = Object.entries(r.results).filter(([id]) => id !== cur), mine = r.results[cur];
     if (others.length) setTimeout(() => showOthers(others, !!mine), 200); // after the page has written its own answer
     return mine || { total: 0, fresh: 0, counted: 0, done: {}, open: [], gap: false };
+  }
+  async function addScan(text) {
+    let r = await post('/profiles/live', { text });
+    if (r.needs) { if (!await askProfiles(r.needs)) return { error: 'Nothing was added. Paste it again when you know which profile it belongs to.' }; r = await post('/profiles/live', { text }); }
+    return r.error || r.profile === cur ? r : { ...r, elsewhere: P[r.profile].name };
   }
   function showOthers(others, keep) {
     const box = document.getElementById('logMsg');
@@ -46,8 +52,8 @@
         const s = el('select', { name: n }, el('option', { value: '', textContent: 'Choose…' }), ...Object.entries(P).map(([id, p]) => el('option', { value: id, textContent: p.name })));
         return [n, s];
       });
-      const ok = el('button', { textContent: 'Add the log', disabled: true }), no = el('button', { textContent: 'Cancel' });
-      dlg.append(el('h2', { textContent: names.length === 1 ? 'New character' : 'New characters' }), el('p', { textContent: 'Which profile do these trades belong to? You are asked once per character.' }),
+      const ok = el('button', { textContent: 'Add', disabled: true }), no = el('button', { textContent: 'Cancel' });
+      dlg.append(el('h2', { textContent: names.length === 1 ? 'New character' : 'New characters' }), el('p', { textContent: 'Which profile does this belong to? You are asked once per character.' }),
         ...picks.map(([n, s]) => el('label', {}, n, s)), el('div', { className: 'bar' }, ok, no));
       dlg.onchange = () => { ok.disabled = picks.some(([, s]) => !s.value); };
       let yes = false;

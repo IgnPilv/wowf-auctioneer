@@ -29,6 +29,7 @@
   <details class="card" id="actBox" open>
     <summary style="cursor:pointer"><b style="font-size:16px">Recent activity</b> <span class="mute" id="actHead"></span></summary>
     <div class="tabs" id="actTabs"></div>
+    <div style="display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;margin-bottom:8px"><input id="actFind" type="search" aria-label="Search recent activity" placeholder="Search item, character or house" autocomplete="off" style="font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:5px 8px;width:min(320px,100%)"><span id="actFound" class="mute" role="status" style="font-size:12px"></span></div>
     <div class="tablewrap" style="max-height:480px;overflow-y:auto"><table id="activity"></table></div>
     <button id="actMore" hidden style="margin-top:8px"></button>
     <div class="mute" style="font-size:12px;margin-top:8px">The last 14 days. Sales and expiries show when their mail arrived. The same item, handled the same way within 10 minutes, is one line.</div>

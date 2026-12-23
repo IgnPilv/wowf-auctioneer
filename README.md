@@ -38,6 +38,13 @@ more for each item.
 See the lowest price on both houses, the profit after the auction house cut, sales per day and whether you have been
 undercut. Open an item for its price history, order book and your own position.
 
+Prices marked "live" were read in game a moment ago with the [addon](#get-live-prices).
+
+"Profit so far" shows what your own sales of each item have made. Click a column heading to sort by it, again to reverse,
+and a third time to return to the order you dragged the items into.
+
+Open an item to put it in a group: Winner, Fast seller, Slow earner, Stop buying or Experimental. The tag shows under its name.
+
 ![Watched items, with one item opened to show its price chart and order book](docs/screenshots/watched-items.png)
 
 ### Search the whole auction house
@@ -59,12 +66,15 @@ Finds the cheapest and dearest weekdays and hours, for the whole market and for 
 Shows what you have earned, what is still on sale, the deposits you could lose, and which auctions are worth
 relisting. Type trades in by hand, or let the [addon](#in-game-addon) write them down for you.
 
+"Recent activity" lists the last 14 days, with a search by item, character or auction house that adds up what it finds.
+
 ![Trade totals and the list of things that need attention](docs/screenshots/trades.png)
 
 ### See what your unsold items are worth
 
 With the addon, the page also shows what is in your bags, bank and mailbox, what you paid, and which auction house
-would pay you more.
+would pay you more. Keeping something for yourself? Press **Remove**: it leaves the inventory and its cost is not counted.
+You can put it back.
 
 ![Inventory with its value and profit](docs/screenshots/inventory.png)
 
@@ -177,8 +187,9 @@ Sales per day need two scans about an hour apart before the first numbers appear
 ## In-game addon
 
 "WoWF Auction Log" writes down what you buy, list, cancel, sell and collect on every character, and counts the items
-you hold that can be traded. It only listens. It does not buy, post or handle mail for you, and it sends nothing
-anywhere: you copy its text and paste it into the page yourself.
+you hold that can be traded. At the auction house it can also look up the current prices of the items you watch. It does
+not buy, post or handle mail for you, and it sends nothing anywhere: you copy its text and paste it into the page
+yourself.
 
 ### Install the addon
 
@@ -187,7 +198,7 @@ anywhere: you copy its text and paste it into the page yourself.
    does not have to be the one that runs the app.
 2. Restart the game. Check that **WoWF Auction Log** is ticked under **AddOns** on the character screen.
 
-### Use it
+### Log your trades
 
 1. Trade as usual. Purchases, listings and cancellations are logged when you make them. A sale or an expired auction is
    logged when you **collect its mail**.
@@ -201,10 +212,29 @@ characters with the same name end up in one profile.
 
 To have your bank counted, open it once in game. Pasting the same log twice is safe, and the latest paste can be undone.
 
+### Get live prices
+
+The page gets new prices about once an hour. **Scan prices** reads them in game right now, for the items you watch and
+those you have on auction.
+
+1. Once: on the page press **Copy watched list**. In game open the auction house, press **Scan prices** under **Copy log**
+   and paste the list with **Ctrl+V**. The addon remembers it.
+2. After that, press **Scan prices** whenever you want fresh prices. Keep the auction house open and do not search until
+   it is done. It scans the auction house you are at, so go to the other one for its prices.
+3. Press **Ctrl+C**, then **Ctrl+V** on the page. The new prices are marked "live" and are used until the next hourly
+   scan of that auction house.
+
+When you watch new items, copy the list again and press **Paste new watched list** in the window that shows the prices,
+or type `/wfc list`.
+
+### Commands
+
 | Command | What it does |
 |---|---|
 | `/wfc` | Opens the log to copy |
 | `/wfc all` | Copies everything recorded, not only what is new |
+| `/wfc scan` | Scans prices, like the button |
+| `/wfc list` | Opens the box for the watched list |
 | `/wfc info` | Shows how much is recorded and the last error, if any |
 
 The addon starts recording when you install it. Add older trades by hand under **My trades**.
@@ -304,7 +334,7 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | "cannot be read" when starting | There is a typing mistake in that file, often a missing comma or quote. |
 | The page says a profile is still starting | Wait a moment. If it stays, look for an error in the terminal. |
 | The addon is not listed in game | The path must end in `AddOns/WoWFItemChecker/WoWFItemChecker.toc`, without an extra folder in between. |
-| An item is logged as expired although you did not collect it | A known fault of addon 1.1 when a mail cannot be taken, for example because you can carry only one of the item. Undo the paste, or correct the trade by hand. |
+| Scan prices finds only some items | Another search stopped it, or the auction house was busy. Press it again. |
 | A sale is missing after pasting | Collect its mail in game, then copy and paste again. |
 
 ## Files

@@ -2,7 +2,7 @@
 // WoWF Auctioneer with profiles: one page, and a separate realm, trade log and watchlist per profile. Start this file.
 // It runs one server.js per profile (answering only on this computer) and puts the profile switcher in front of them.
 // Settings and data of a profile: profiles/<id>/. Which character belongs to which profile: profiles/profiles.json.
-const http = require('http'), net = require('net'), os = require('os'), fs = require('fs'), path = require('path');
+const http = require('http'), net = require('net'), os = require('os'), zlib = require('zlib'), fs = require('fs'), path = require('path');
 const { spawn } = require('child_process');
 const DIR = path.join(__dirname, 'profiles'), FILE = path.join(DIR, 'profiles.json'), CFG = path.join(__dirname, 'config.json');
 const PROFILES = {
@@ -93,6 +93,14 @@ async function routeNow(text) {
   if (seqs.length && !Object.values(results).some((r) => r.error)) { meta.lastSeq = Math.max(meta.lastSeq, ...seqs); save(); }
   return { results };
 }
+// A pasted price scan names the character that made it, and goes to that character's profile.
+async function routeScan(text) {
+  const who = /^\s*WFP1;([^;]+);/.exec(String(text || ''))?.[1];
+  if (!who) return { error: 'That is not a price scan from the addon.' };
+  if (!Object.hasOwn(meta.chars, who)) return { needs: [who] };
+  const id = meta.chars[who];
+  return { ...await call(id, '/api/live', { text }), who, profile: id };
+}
 
 // ---- figures of every profile side by side (worked out like the header of the page) ----
 async function totals() {
@@ -129,7 +137,14 @@ function refused(req) {
   return null;
 }
 const STARTING = { error: 'This profile is still starting. Try again in a moment.' };
-const send = (res, code, body, type = 'application/json') => { res.writeHead(code, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' }); res.end(type === 'application/json' ? JSON.stringify(body) : body); };
+// Large answers are sent compressed: about a tenth of the size, which is what counts on a phone or over Tailscale.
+const wantsGzip = (req) => /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+const GZIP = { 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding' };
+const send = (res, code, body, type = 'application/json') => {
+  const text = type === 'application/json' ? JSON.stringify(body) : body, head = { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' };
+  if (text.length < 2000 || !wantsGzip(res.req)) { res.writeHead(code, head); return res.end(text); }
+  zlib.gzip(text, { level: 5 }, (e, z) => { res.writeHead(code, e ? head : { ...head, ...GZIP }); res.end(e ? text : z); });
+};
 const readBody = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(JSON.parse(d || '{}')); } catch { ok({}); } }); });
 function page(id) {
   const file = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
@@ -139,7 +154,12 @@ function page(id) {
   return file('index.html').replace('<title>AH margin monitor</title>', () => `<title>${PROFILES[id].name}: AH margin monitor</title>${head}`);
 }
 function proxy(id, target, req, res) {
-  const r = http.request({ host: '127.0.0.1', port: PROFILES[id].port, path: target, method: req.method, headers: { 'content-type': req.headers['content-type'] || 'application/json' } }, (a) => { res.writeHead(a.statusCode, a.headers); a.pipe(res); });
+  const r = http.request({ host: '127.0.0.1', port: PROFILES[id].port, path: target, method: req.method, headers: { 'content-type': req.headers['content-type'] || 'application/json' } }, (a) => {
+    if (!wantsGzip(req) || !/json|text/.test(a.headers['content-type'] || '') || +a.headers['content-length'] < 2000) { res.writeHead(a.statusCode, a.headers); return a.pipe(res); }
+    const { 'content-length': _size, ...head } = a.headers;
+    res.writeHead(a.statusCode, { ...head, ...GZIP });
+    a.pipe(zlib.createGzip({ level: 5 })).pipe(res);
+  });
   r.on('error', () => { if (!res.headersSent) send(res, 502, STARTING); else res.end(); });
   req.pipe(r);
 }
@@ -152,6 +172,7 @@ async function handle(req, res) {
     if (u.pathname === '/profiles/activity') return send(res, 200, await allActivity());
     if (u.pathname === '/profiles/totals') return send(res, 200, await totals());
     if (req.method === 'POST' && u.pathname === '/profiles/ahlog') return send(res, 200, await routeLog((await readBody(req)).text));
+    if (req.method === 'POST' && u.pathname === '/profiles/live') return send(res, 200, await routeScan((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/assign') { // { character: profile, or null to forget it }
       for (const [c, p] of Object.entries(await readBody(req))) {
         const name = c.replace(/[:;|\s]+/g, ' ').trim().slice(0, 40);
