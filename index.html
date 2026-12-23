@@ -978,17 +978,26 @@ function renderStock(d) {
   }
   const qty = (e) => e.rows.reduce((a, t) => a + (t.qty || 1), 0), paid = (e) => e.rows.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0);
   stockItems = [...by.values()].sort((a, b) => (b.rows.length > 0) - (a.rows.length > 0) || paid(b) - paid(a) || a.name.localeCompare(b.name));
-  const cut = d.cuts[d.sellHouse] ?? 0.05, logged = stockItems.filter((e) => e.rows.length), counted = (d.stock || []).length > 0;
-  $('stockHead').textContent = logged.length ? `${logged.reduce((a, e) => a + qty(e), 0)} items not on auction, ${coin(logged.reduce((a, e) => a + paid(e), 0))} paid` : 'nothing bought is waiting to be listed';
-  morph($('stock'), !stockItems.length ? '' : `<tr data-key="head"><th style="text-align:left">Item</th><th>You have</th><th style="text-align:left">Where</th><th>Paid, each</th><th>Paid, total</th><th>Lowest on ${esc(d.sellHouse)} now</th><th title="At today's lowest price, after the cut, against what you paid. Deposit not counted.">Profit each at that price</th><th></th></tr>` +
+  // Worth now: the lowest price on the sell house less its cut; what a vendor pays if none is listed there.
+  const cut = d.cuts[d.sellHouse] ?? 0.05, counted = (d.stock || []).length > 0;
+  for (const e of stockItems) {
+    e.n = qty(e) || e.seen; e.now = d.sellNow?.[e.id] ?? null;
+    e.vendor = d.trades.find((t) => (e.id ? t.item_id === e.id : t.item === e.name))?.vendor ?? null;
+    e.worth = e.now != null ? Math.round(e.now * (1 - cut)) * e.n : e.vendor != null ? e.vendor * e.n : null;
+    e.paid = e.rows.length && e.rows.every((t) => t.buy_price != null) ? paid(e) : null;
+  }
+  const sum = (a, f) => a.reduce((x, e) => x + (f(e) || 0), 0), logged = stockItems.filter((e) => e.rows.length), extra = stockItems.filter((e) => !e.rows.length), noWorth = logged.filter((e) => e.worth == null).length;
+  $('stockHead').innerHTML = !logged.length ? 'nothing bought is waiting to be listed'
+    : `${sum(logged, (e) => e.n)} items not on auction, <b style="color:var(--ink)">worth ${coin(sum(logged, (e) => e.worth))}</b> after the cut, ${coin(sum(logged, (e) => paid(e)))} paid${noWorth ? `, ${noWorth} without a known value` : ''}${extra.length ? `, plus ${coin(sum(extra, (e) => e.worth))} of items not logged as held` : ''}`;
+  const small = (x) => `<div class="mute" style="font-size:12px;font-weight:400;white-space:normal">${x}</div>`;
+  morph($('stock'), !stockItems.length ? '' : `<tr data-key="head"><th style="text-align:left">Item</th><th title="What reaches you if all of them sell at today's lowest price on ${esc(d.sellHouse)}, after the ${Math.round(cut * 100)}% cut. Deposit not counted.">Worth now</th><th title="Worth now less what you paid">Profit</th></tr>` +
     stockItems.map((e, i) => {
-      const n = qty(e), known = e.rows.length > 0 && e.rows.every((t) => t.buy_price != null), each = known ? paid(e) / n : null, now = d.sellNow?.[e.id] ?? null, gain = each != null && now != null ? now * (1 - cut) - each : null;
-      const failed = e.rows.filter((t) => t.status !== 'holding').length;
-      const where = e.where.length ? e.where.join('<br>') : counted ? '<span class="mute">not seen yet: may be in the bank or in mail not opened since</span>' : '<span class="mute">known after your next log</span>';
-      const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `<div class="mute" style="font-size:12px">addon saw ${e.seen} of ${n}</div>` : `<div class="mute" style="font-size:12px">addon saw ${e.seen}, ${e.seen - n} more than logged</div>`;
-      return `<tr data-key="${esc(String(e.id || e.name))}"><td style="text-align:left">${e.id ? icon(e.id) : ''}${esc(e.name)}${e.id ? whLink(e.id) : ''}${failed ? `<div class="mute" style="font-size:12px">${failed} came back unsold</div>` : ''}</td>
-        <td><b>${n || e.seen}</b></td><td style="text-align:left">${where}${diff}</td><td>${n ? each == null ? 'unknown' : coin(each) : '<span class="mute">not logged as held</span>'}</td><td>${n && known ? coin(paid(e)) : ''}</td>
-        <td>${coin(now)}</td><td>${gain == null ? '' : `<b class="${gain > 0 ? 'good' : 'bad'}">${coin(gain)}</b>`}</td><td>${n ? `<button onclick="stockOpen(${i})">${failed === e.rows.length ? 'Relist' : 'Set a price'}</button>` : ''}</td></tr>`;
+      const n = qty(e), gain = e.paid != null && e.worth != null ? e.worth - e.paid : null, failed = e.rows.filter((t) => t.status !== 'holding').length;
+      const where = e.where.length ? e.where.join(', ') : counted ? 'not seen by the addon yet: may be in the bank or in mail not opened since' : '';
+      const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `addon saw ${e.seen} of ${n}` : `addon saw ${e.seen}, ${e.seen - n} more than logged`;
+      return `<tr data-key="${esc(String(e.id || e.name))}"><td style="text-align:left;white-space:normal">${e.id ? icon(e.id) : ''}<b>${e.n} × ${esc(e.name)}</b>${e.id ? whLink(e.id) : ''}${[where, diff, failed ? `${failed} came back unsold` : ''].filter(Boolean).map(small).join('')}${n ? `<div style="margin-top:4px"><button style="padding:1px 8px;font-size:12px" onclick="stockOpen(${i})">${failed === e.rows.length ? 'Relist' : 'Set a price'}</button></div>` : ''}</td>
+        <td><b>${e.worth == null ? 'unknown' : coin(e.worth)}</b>${small(e.now != null ? `lowest ${coin(e.now)} each` : e.vendor != null ? `none on ${esc(d.sellHouse)}: vendor price` : 'no price found')}</td>
+        <td>${gain == null ? '' : `<b class="${gain > 0 ? 'good' : 'bad'}">${coin(gain)}</b>`}${small(!n ? 'not logged as held' : e.paid == null ? 'buy price unknown' : `paid ${coin(e.paid)}${e.n > 1 ? `, ${coin(Math.round(e.paid / e.n))} each` : ''}`)}</td></tr>`;
     }).join(''));
   $('stockNote').innerHTML = counted ? 'Last seen by the addon: ' + d.stock.map((s) => `${esc(s.who)} ${['bags', 'bank', 'mailbox'].map((p, i) => (s.at[i] ? `${p} ${ago(s.at[i])}` : '')).filter(Boolean).join(', ')}`).join('; ') + '. Soulbound items are not counted.'
     : stockItems.length ? 'From your trade log. The next log you paste from the addon also shows which character has each item.' : '';
