@@ -1,0 +1,1639 @@
+{
+ "note": "Craftsman's Writ turn-in NPCs by the item the writ asks for. p = [continent 0 Eastern Kingdoms / 1 Kalimdor, world x, world y] in yards. Taken from aidvir.github.io/wow-forever-favor data/writ-turnins.json (built 2026-12-17, game build 1.60.1.71427).",
+ "neutralAH": [
+  {
+   "name": "Booty Bay",
+   "zone": "Stranglethorn Vale",
+   "p": [
+    0,
+    -14458,
+    487
+   ]
+  },
+  {
+   "name": "Gadgetzan",
+   "zone": "Tanaris",
+   "p": [
+    1,
+    -7136,
+    -3758
+   ]
+  },
+  {
+   "name": "Everlook",
+   "zone": "Winterspring",
+   "p": [
+    1,
+    6806,
+    -4676
+   ]
+  }
+ ],
+ "items": {
+  "3391": {
+   "npc": "Sos'mol",
+   "zone": "Alterac Mountains",
+   "x": 38.3,
+   "y": 61.3,
+   "p": [
+    0,
+    356,
+    -289
+   ]
+  },
+  "3383": {
+   "npc": "Muggol Breezebeard",
+   "zone": "Arathi Highlands",
+   "x": 48.6,
+   "y": 55.7,
+   "p": [
+    0,
+    -1470,
+    -2616
+   ]
+  },
+  "3385": {
+   "npc": "Ash'alari",
+   "zone": "Ashenvale",
+   "x": 60.3,
+   "y": 72.6,
+   "p": [
+    1,
+    1882,
+    -1777
+   ]
+  },
+  "6048": {
+   "npc": "Kzixx",
+   "zone": "Duskwood",
+   "x": 81.7,
+   "y": 19.9,
+   "p": [
+    0,
+    -10075,
+    -1373
+   ]
+  },
+  "5634": {
+   "npc": "Webbed Mudsnout Gnoll",
+   "zone": "Hillsbrad Foothills",
+   "x": 62.5,
+   "y": 69.3,
+   "p": [
+    0,
+    -1078,
+    -933
+   ]
+  },
+  "3390": {
+   "npc": "Ziz Fizziks",
+   "zone": "Stonetalon Mountains",
+   "x": 59,
+   "y": 62.6,
+   "p": [
+    1,
+    878,
+    365
+   ]
+  },
+  "3388": {
+   "npc": "Short John Mithril",
+   "zone": "Stranglethorn Vale",
+   "x": 29.6,
+   "y": 47.4,
+   "p": [
+    0,
+    -13185,
+    332
+   ]
+  },
+  "8951": {
+   "npc": "Rizzle Brassbolts",
+   "zone": "Thousand Needles",
+   "x": 77.3,
+   "y": 77.4,
+   "p": [
+    1,
+    -6237,
+    -3835
+   ]
+  },
+  "5996": {
+   "npc": "Kixxle",
+   "zone": "Wetlands",
+   "x": 50.1,
+   "y": 37.7,
+   "p": [
+    0,
+    -3187,
+    -2461
+   ]
+  },
+  "5540": {
+   "npc": "Alan Sneeks",
+   "zone": "Alterac Mountains",
+   "x": 30.4,
+   "y": 61.2,
+   "p": [
+    0,
+    358,
+    -68
+   ]
+  },
+  "11128": {
+   "npc": "Muggol Breezebeard",
+   "zone": "Arathi Highlands",
+   "x": 48.6,
+   "y": 55.7,
+   "p": [
+    0,
+    -1470,
+    -2616
+   ]
+  },
+  "5541": {
+   "npc": "Cowardly Peon",
+   "zone": "Ashenvale",
+   "x": 78.5,
+   "y": 68.9,
+   "p": [
+    1,
+    2025,
+    -2827
+   ]
+  },
+  "15869": {
+   "npc": "Battered Trunk",
+   "zone": "Duskwood",
+   "x": 26.2,
+   "y": 36.3,
+   "p": [
+    0,
+    -10370,
+    126
+   ]
+  },
+  "3491": {
+   "npc": "Gorgrash",
+   "zone": "Hillsbrad Foothills",
+   "x": 80,
+   "y": 48.2,
+   "p": [
+    0,
+    -628,
+    -1493
+   ]
+  },
+  "2865": {
+   "npc": "Ziz Fizziks",
+   "zone": "Stonetalon Mountains",
+   "x": 59,
+   "y": 62.6,
+   "p": [
+    1,
+    878,
+    365
+   ]
+  },
+  "3485": {
+   "npc": "\"Sea Wolf\" MacKinley",
+   "zone": "Stranglethorn Vale",
+   "x": 27.7,
+   "y": 77.1,
+   "p": [
+    0,
+    -14449,
+    453
+   ]
+  },
+  "3848": {
+   "npc": "\"Plucky\" Johnson",
+   "zone": "Thousand Needles",
+   "x": 79.6,
+   "y": 75.6,
+   "p": [
+    1,
+    -6184,
+    -3936
+   ]
+  },
+  "3484": {
+   "npc": "Kixxle",
+   "zone": "Wetlands",
+   "x": 50.1,
+   "y": 37.7,
+   "p": [
+    0,
+    -3187,
+    -2461
+   ]
+  },
+  "5507": {
+   "npc": "Alan Sneeks",
+   "zone": "Alterac Mountains",
+   "x": 30.4,
+   "y": 61.2,
+   "p": [
+    0,
+    358,
+    -68
+   ]
+  },
+  "4384": {
+   "npc": "Alyce",
+   "zone": "Arathi Highlands",
+   "x": 34,
+   "y": 23.3,
+   "p": [
+    0,
+    -693,
+    -2091
+   ]
+  },
+  "4383": {
+   "npc": "Grembly",
+   "zone": "Ashenvale",
+   "x": 82.1,
+   "y": 50.9,
+   "p": [
+    1,
+    2716,
+    -3034
+   ]
+  },
+  "4381": {
+   "npc": "Kzixx",
+   "zone": "Duskwood",
+   "x": 81.7,
+   "y": 19.9,
+   "p": [
+    0,
+    -10075,
+    -1373
+   ]
+  },
+  "6712": {
+   "npc": "Gorgrash",
+   "zone": "Hillsbrad Foothills",
+   "x": 80,
+   "y": 48.2,
+   "p": [
+    0,
+    -628,
+    -1493
+   ]
+  },
+  "4373": {
+   "npc": "Ziz Fizziks",
+   "zone": "Stonetalon Mountains",
+   "x": 59,
+   "y": 62.6,
+   "p": [
+    1,
+    878,
+    365
+   ]
+  },
+  "7506": {
+   "npc": "Scooty",
+   "zone": "Stranglethorn Vale",
+   "x": 27.6,
+   "y": 77.4,
+   "p": [
+    0,
+    -14461,
+    460
+   ]
+  },
+  "4380": {
+   "npc": "Razzeric",
+   "zone": "Thousand Needles",
+   "x": 80.2,
+   "y": 76,
+   "p": [
+    1,
+    -6196,
+    -3962
+   ]
+  },
+  "8069": {
+   "npc": "Kixxle",
+   "zone": "Wetlands",
+   "x": 50.1,
+   "y": 37.7,
+   "p": [
+    0,
+    -3187,
+    -2461
+   ]
+  },
+  "18662": {
+   "npc": "Sos'mol",
+   "zone": "Alterac Mountains",
+   "x": 38.3,
+   "y": 61.3,
+   "p": [
+    0,
+    356,
+    -289
+   ]
+  },
+  "5958": {
+   "npc": "Alyce",
+   "zone": "Arathi Highlands",
+   "x": 34,
+   "y": 23.3,
+   "p": [
+    0,
+    -693,
+    -2091
+   ]
+  },
+  "7349": {
+   "npc": "Murache",
+   "zone": "Ashenvale",
+   "x": 64.8,
+   "y": 80.2,
+   "p": [
+    1,
+    1590,
+    -2037
+   ]
+  },
+  "2317": {
+   "npc": "Kzixx",
+   "zone": "Duskwood",
+   "x": 81.7,
+   "y": 19.9,
+   "p": [
+    0,
+    -10075,
+    -1373
+   ]
+  },
+  "7358": {
+   "npc": "Kris Legace",
+   "zone": "Hillsbrad Foothills",
+   "x": 80.1,
+   "y": 38.9,
+   "p": [
+    0,
+    -430,
+    -1497
+   ]
+  },
+  "7371": {
+   "npc": "Ziz Fizziks",
+   "zone": "Stonetalon Mountains",
+   "x": 59,
+   "y": 62.6,
+   "p": [
+    1,
+    878,
+    365
+   ]
+  },
+  "4252": {
+   "npc": "Narkk",
+   "zone": "Stranglethorn Vale",
+   "x": 28.2,
+   "y": 74.5,
+   "p": [
+    0,
+    -14338,
+    421
+   ]
+  },
+  "4254": {
+   "npc": "Goblin Pit Boss",
+   "zone": "Thousand Needles",
+   "x": 79.8,
+   "y": 76.7,
+   "p": [
+    1,
+    -6217,
+    -3945
+   ]
+  },
+  "7284": {
+   "npc": "Kixxle",
+   "zone": "Wetlands",
+   "x": 50.1,
+   "y": 37.7,
+   "p": [
+    0,
+    -3187,
+    -2461
+   ]
+  },
+  "5766": {
+   "npc": "Alan Sneeks",
+   "zone": "Alterac Mountains",
+   "x": 30.4,
+   "y": 61.2,
+   "p": [
+    0,
+    358,
+    -68
+   ]
+  },
+  "6263": {
+   "npc": "Alyce",
+   "zone": "Arathi Highlands",
+   "x": 34,
+   "y": 23.3,
+   "p": [
+    0,
+    -693,
+    -2091
+   ]
+  },
+  "7048": {
+   "npc": "Cowardly Peon",
+   "zone": "Ashenvale",
+   "x": 78.5,
+   "y": 68.9,
+   "p": [
+    1,
+    2025,
+    -2827
+   ]
+  },
+  "4245": {
+   "npc": "Kzixx",
+   "zone": "Duskwood",
+   "x": 81.7,
+   "y": 19.9,
+   "p": [
+    0,
+    -10075,
+    -1373
+   ]
+  },
+  "4317": {
+   "npc": "Bath'rah the Windwatcher",
+   "zone": "Alterac Mountains",
+   "x": 80.4,
+   "y": 66.9,
+   "p": [
+    0,
+    251,
+    -1468
+   ]
+  },
+  "4313": {
+   "npc": "Ziz Fizziks",
+   "zone": "Stonetalon Mountains",
+   "x": 59,
+   "y": 62.6,
+   "p": [
+    1,
+    878,
+    365
+   ]
+  },
+  "10048": {
+   "npc": "Hekshi",
+   "zone": "Stranglethorn Vale",
+   "x": 50.6,
+   "y": 19.2,
+   "p": [
+    0,
+    -11986,
+    -1008
+   ]
+  },
+  "6264": {
+   "npc": "Magus Tirth",
+   "zone": "Thousand Needles",
+   "x": 78.4,
+   "y": 75.7,
+   "p": [
+    1,
+    -6187,
+    -3883
+   ]
+  },
+  "4321": {
+   "npc": "Kixxle",
+   "zone": "Wetlands",
+   "x": 50.1,
+   "y": 37.7,
+   "p": [
+    0,
+    -3187,
+    -2461
+   ]
+  },
+  "6050": {
+   "npc": "Lotwil Veriatus",
+   "zone": "Badlands",
+   "x": 26.1,
+   "y": 45,
+   "p": [
+    0,
+    -6636,
+    -2728
+   ]
+  },
+  "3823": {
+   "npc": "Centaur Pariah",
+   "zone": "Desolace",
+   "x": 47.8,
+   "y": 87.2,
+   "p": [
+    1,
+    -2162,
+    2084
+   ]
+  },
+  "4623": {
+   "npc": "Mudcrush Durtfeet",
+   "zone": "Dustwallow Marsh",
+   "x": 35.2,
+   "y": 38.4,
+   "p": [
+    1,
+    -3377,
+    -2823
+   ]
+  },
+  "6052": {
+   "npc": "Greta Mosshoof",
+   "zone": "Felwood",
+   "x": 51.1,
+   "y": 82.2,
+   "p": [
+    1,
+    3982,
+    -1297
+   ]
+  },
+  "10592": {
+   "npc": "Scout Raroul",
+   "zone": "Feralas",
+   "x": 72.5,
+   "y": 52.4,
+   "p": [
+    1,
+    -4795,
+    403
+   ]
+  },
+  "5633": {
+   "npc": "Dendrite Starblaze",
+   "zone": "Moonglade",
+   "x": 56.2,
+   "y": 30.6,
+   "p": [
+    1,
+    8021,
+    -2679
+   ]
+  },
+  "3827": {
+   "npc": "Spek",
+   "zone": "Riverglades",
+   "x": 76.9,
+   "y": 54.2,
+   "p": [
+    0,
+    -8219,
+    -5621
+   ]
+  },
+  "6049": {
+   "npc": "Durganon",
+   "zone": "Searing Gorge",
+   "x": 41.1,
+   "y": 58.3,
+   "p": [
+    0,
+    -6967,
+    -1240
+   ]
+  },
+  "3824": {
+   "npc": "Mukomonji",
+   "zone": "Swamp of Sorrows",
+   "x": 62.2,
+   "y": 52.8,
+   "p": [
+    0,
+    -10428,
+    -3650
+   ]
+  },
+  "9061": {
+   "npc": "Alchemist Pestlezugg",
+   "zone": "Tanaris",
+   "x": 50.9,
+   "y": 27,
+   "p": [
+    1,
+    -7117,
+    -3731
+   ]
+  },
+  "8949": {
+   "npc": "Juo",
+   "zone": "The Hinterlands",
+   "x": 80.2,
+   "y": 55.4,
+   "p": [
+    0,
+    45,
+    -4663
+   ]
+  },
+  "9144": {
+   "npc": "Spark Nilminer",
+   "zone": "Un'Goro Crater",
+   "x": 43.5,
+   "y": 7.4,
+   "p": [
+    1,
+    -6149,
+    -1076
+   ]
+  },
+  "7922": {
+   "npc": "Furious Shadowforge Digger",
+   "zone": "Badlands",
+   "x": 44.4,
+   "y": 11.4,
+   "p": [
+    0,
+    -6079,
+    -3184
+   ]
+  },
+  "9060": {
+   "npc": "Bibbly F'utzbuckle",
+   "zone": "Desolace",
+   "x": 62.4,
+   "y": 39.2,
+   "p": [
+    1,
+    -723,
+    1428
+   ]
+  },
+  "6041": {
+   "npc": "Ugbert",
+   "zone": "Dustwallow Marsh",
+   "x": 40.9,
+   "y": 28,
+   "p": [
+    1,
+    -3013,
+    -3122
+   ]
+  },
+  "7928": {
+   "npc": "Taronn Redfeather",
+   "zone": "Felwood",
+   "x": 50.9,
+   "y": 81.7,
+   "p": [
+    1,
+    4001,
+    -1285
+   ]
+  },
+  "7942": {
+   "npc": "Scout Raroul",
+   "zone": "Feralas",
+   "x": 72.5,
+   "y": 52.4,
+   "p": [
+    1,
+    -4795,
+    403
+   ]
+  },
+  "3853": {
+   "npc": "Meliri",
+   "zone": "Moonglade",
+   "x": 51.3,
+   "y": 42.2,
+   "p": [
+    1,
+    7842,
+    -2565
+   ]
+  },
+  "3837": {
+   "npc": "Spek",
+   "zone": "Riverglades",
+   "x": 76.9,
+   "y": 54.2,
+   "p": [
+    0,
+    -8219,
+    -5621
+   ]
+  },
+  "7964": {
+   "npc": "Master Smith Burninate",
+   "zone": "Searing Gorge",
+   "x": 38.6,
+   "y": 28.6,
+   "p": [
+    0,
+    -6525,
+    -1184
+   ]
+  },
+  "7943": {
+   "npc": "Mukomonji",
+   "zone": "Swamp of Sorrows",
+   "x": 62.2,
+   "y": 52.8,
+   "p": [
+    0,
+    -10428,
+    -3650
+   ]
+  },
+  "11144": {
+   "npc": "Spigot Operator Luglunket",
+   "zone": "Tanaris",
+   "x": 52.4,
+   "y": 28.4,
+   "p": [
+    1,
+    -7181,
+    -3834
+   ]
+  },
+  "9366": {
+   "npc": "Gilveradin Sunchaser",
+   "zone": "The Hinterlands",
+   "x": 26.7,
+   "y": 48.6,
+   "p": [
+    0,
+    219,
+    -2603
+   ]
+  },
+  "7941": {
+   "npc": "Torwa Pathfinder",
+   "zone": "Un'Goro Crater",
+   "x": 71.6,
+   "y": 76.1,
+   "p": [
+    1,
+    -7844,
+    -2116
+   ]
+  },
+  "4396": {
+   "npc": "Garyanne Fleezlebop",
+   "zone": "Badlands",
+   "x": 67.8,
+   "y": 51.9,
+   "p": [
+    0,
+    -6750,
+    -3766
+   ]
+  },
+  "4392": {
+   "npc": "Bibbly F'utzbuckle",
+   "zone": "Desolace",
+   "x": 62.4,
+   "y": 39.2,
+   "p": [
+    1,
+    -723,
+    1428
+   ]
+  },
+  "4393": {
+   "npc": "The Ravenous",
+   "zone": "Dustwallow Marsh",
+   "x": 54,
+   "y": 56.5,
+   "p": [
+    1,
+    -4011,
+    -3810
+   ]
+  },
+  "4395": {
+   "npc": "Jessir Moonbow",
+   "zone": "Felwood",
+   "x": 51.3,
+   "y": 82.1,
+   "p": [
+    1,
+    3986,
+    -1308
+   ]
+  },
+  "10501": {
+   "npc": "Scout Raroul",
+   "zone": "Feralas",
+   "x": 72.5,
+   "y": 52.4,
+   "p": [
+    1,
+    -4795,
+    403
+   ]
+  },
+  "10560": {
+   "npc": "Narianna",
+   "zone": "Moonglade",
+   "x": 53.3,
+   "y": 42.7,
+   "p": [
+    1,
+    7834,
+    -2612
+   ]
+  },
+  "4852": {
+   "npc": "Spek",
+   "zone": "Riverglades",
+   "x": 76.9,
+   "y": 54.2,
+   "p": [
+    0,
+    -8219,
+    -5621
+   ]
+  },
+  "10500": {
+   "npc": "Durganon",
+   "zone": "Searing Gorge",
+   "x": 41.1,
+   "y": 58.3,
+   "p": [
+    0,
+    -6967,
+    -1240
+   ]
+  },
+  "10514": {
+   "npc": "Bullets Bigblast",
+   "zone": "Swamp of Sorrows",
+   "x": 70.1,
+   "y": 41.7,
+   "p": [
+    0,
+    -10258,
+    -3831
+   ]
+  },
+  "10498": {
+   "npc": "Jhordy Lapforge",
+   "zone": "Tanaris",
+   "x": 52.3,
+   "y": 26.9,
+   "p": [
+    1,
+    -7112,
+    -3827
+   ]
+  },
+  "11590": {
+   "npc": "Rhapsody Shindigger",
+   "zone": "The Hinterlands",
+   "x": 26.9,
+   "y": 48.5,
+   "p": [
+    0,
+    222,
+    -2611
+   ]
+  },
+  "16005": {
+   "npc": "Gibbert",
+   "zone": "Un'Goro Crater",
+   "x": 44.1,
+   "y": 7.2,
+   "p": [
+    1,
+    -6144,
+    -1098
+   ]
+  },
+  "8174": {
+   "npc": "Garek",
+   "zone": "Badlands",
+   "x": 61.8,
+   "y": 54.2,
+   "p": [
+    0,
+    -6788,
+    -3616
+   ]
+  },
+  "5965": {
+   "npc": "Azore Aldamort",
+   "zone": "Desolace",
+   "x": 38.9,
+   "y": 27.2,
+   "p": [
+    1,
+    -363,
+    2484
+   ]
+  },
+  "7378": {
+   "npc": "The Ravenous",
+   "zone": "Dustwallow Marsh",
+   "x": 54,
+   "y": 56.5,
+   "p": [
+    1,
+    -4011,
+    -3810
+   ]
+  },
+  "8214": {
+   "npc": "Ivy Leafrunner",
+   "zone": "Felwood",
+   "x": 50.9,
+   "y": 81.6,
+   "p": [
+    1,
+    4005,
+    -1285
+   ]
+  },
+  "8210": {
+   "npc": "Scout Raroul",
+   "zone": "Feralas",
+   "x": 72.5,
+   "y": 52.4,
+   "p": [
+    1,
+    -4795,
+    403
+   ]
+  },
+  "8217": {
+   "npc": "Narianna",
+   "zone": "Moonglade",
+   "x": 53.3,
+   "y": 42.7,
+   "p": [
+    1,
+    7834,
+    -2612
+   ]
+  },
+  "7391": {
+   "npc": "Spek",
+   "zone": "Riverglades",
+   "x": 76.9,
+   "y": 54.2,
+   "p": [
+    0,
+    -8219,
+    -5621
+   ]
+  },
+  "8192": {
+   "npc": "Evonice Sootsmoker",
+   "zone": "Searing Gorge",
+   "x": 38.3,
+   "y": 27.8,
+   "p": [
+    0,
+    -6514,
+    -1177
+   ]
+  },
+  "8201": {
+   "npc": "Mukomonji",
+   "zone": "Swamp of Sorrows",
+   "x": 62.2,
+   "y": 52.8,
+   "p": [
+    0,
+    -10428,
+    -3650
+   ]
+  },
+  "8200": {
+   "npc": "Yeh'kinya",
+   "zone": "Tanaris",
+   "x": 66.9,
+   "y": 22.4,
+   "p": [
+    1,
+    -6905,
+    -4835
+   ]
+  },
+  "8189": {
+   "npc": "Juo",
+   "zone": "The Hinterlands",
+   "x": 80.2,
+   "y": 55.4,
+   "p": [
+    0,
+    45,
+    -4663
+   ]
+  },
+  "8218": {
+   "npc": "Nergal",
+   "zone": "Un'Goro Crater",
+   "x": 43.3,
+   "y": 7.7,
+   "p": [
+    1,
+    -6157,
+    -1069
+   ]
+  },
+  "10050": {
+   "npc": "Rigglefuzz",
+   "zone": "Badlands",
+   "x": 42.3,
+   "y": 53,
+   "p": [
+    0,
+    -6768,
+    -3131
+   ]
+  },
+  "10023": {
+   "npc": "Willow",
+   "zone": "Desolace",
+   "x": 62.2,
+   "y": 39.6,
+   "p": [
+    1,
+    -735,
+    1437
+   ]
+  },
+  "7063": {
+   "npc": "Tabetha",
+   "zone": "Dustwallow Marsh",
+   "x": 46,
+   "y": 57.1,
+   "p": [
+    1,
+    -4032,
+    -3390
+   ]
+  },
+  "10004": {
+   "npc": "Eridan Bluewind",
+   "zone": "Felwood",
+   "x": 51.2,
+   "y": 81.4,
+   "p": [
+    1,
+    4013,
+    -1302
+   ]
+  },
+  "22246": {
+   "npc": "Impsy",
+   "zone": "Felwood",
+   "x": 41.4,
+   "y": 44.8,
+   "p": [
+    1,
+    5416,
+    -739
+   ]
+  },
+  "4329": {
+   "npc": "Mylentha Riverbend",
+   "zone": "Moonglade",
+   "x": 51.8,
+   "y": 32.9,
+   "p": [
+    1,
+    7985,
+    -2577
+   ]
+  },
+  "9998": {
+   "npc": "Spek",
+   "zone": "Riverglades",
+   "x": 76.9,
+   "y": 54.2,
+   "p": [
+    0,
+    -8219,
+    -5621
+   ]
+  },
+  "10009": {
+   "npc": "Lookout Captain Lolo Longstriker",
+   "zone": "Searing Gorge",
+   "x": 37.7,
+   "y": 26.6,
+   "p": [
+    0,
+    -6496,
+    -1164
+   ]
+  },
+  "10052": {
+   "npc": "Bullets Bigblast",
+   "zone": "Swamp of Sorrows",
+   "x": 70.1,
+   "y": 41.7,
+   "p": [
+    0,
+    -10258,
+    -3831
+   ]
+  },
+  "10008": {
+   "npc": "Vizzklick",
+   "zone": "Tanaris",
+   "x": 51,
+   "y": 27.4,
+   "p": [
+    1,
+    -7135,
+    -3738
+   ]
+  },
+  "10042": {
+   "npc": "Atal'ai Exile",
+   "zone": "The Hinterlands",
+   "x": 33.7,
+   "y": 75.2,
+   "p": [
+    0,
+    -463,
+    -2872
+   ]
+  },
+  "7061": {
+   "npc": "Petra Grossen",
+   "zone": "Un'Goro Crater",
+   "x": 43.2,
+   "y": 7.3,
+   "p": [
+    1,
+    -6147,
+    -1065
+   ]
+  },
+  "9224": {
+   "npc": "Archmage Xylem",
+   "zone": "Azshara",
+   "x": 29.5,
+   "y": 40.5,
+   "p": [
+    1,
+    3972,
+    -4773
+   ]
+  },
+  "12190": {
+   "npc": "Kum'isha the Collector",
+   "zone": "Blasted Lands",
+   "x": 51.9,
+   "y": 35.3,
+   "p": [
+    0,
+    -11355,
+    -2980
+   ]
+  },
+  "13457": {
+   "npc": "Gorzeeki Wildeyes",
+   "zone": "Burning Steppes",
+   "x": 12.6,
+   "y": 31.5,
+   "p": [
+    0,
+    -7646,
+    -636
+   ]
+  },
+  "9233": {
+   "npc": "Hastings",
+   "zone": "Deadwind Pass",
+   "x": 47,
+   "y": 75.3,
+   "p": [
+    0,
+    -11122,
+    -2008
+   ]
+  },
+  "9088": {
+   "npc": "Adon",
+   "zone": "Eastern Plaguelands",
+   "x": 50.9,
+   "y": 11.5,
+   "p": [
+    0,
+    3362,
+    -4446
+   ]
+  },
+  "13513": {
+   "npc": "Earthcaller Franzahl",
+   "zone": "Winterspring",
+   "x": 54,
+   "y": 90.4,
+   "p": [
+    1,
+    4254,
+    -4151
+   ]
+  },
+  "3387": {
+   "npc": "Jarund Stoutstrider",
+   "zone": "Silithus",
+   "x": 82,
+   "y": 18.2,
+   "p": [
+    1,
+    -6381,
+    -319
+   ]
+  },
+  "18253": {
+   "npc": "Kirala Fairgrass",
+   "zone": "Western Plaguelands",
+   "x": 59.6,
+   "y": 53.2,
+   "p": [
+    0,
+    1842,
+    -2146
+   ]
+  },
+  "246948": {
+   "npc": "Bor'dorc",
+   "zone": "Winterspring",
+   "x": 64.9,
+   "y": 33.3,
+   "p": [
+    1,
+    6957,
+    -4925
+   ]
+  },
+  "12417": {
+   "npc": "Rayan Dawnrisen",
+   "zone": "Azshara",
+   "x": 30,
+   "y": 40.2,
+   "p": [
+    1,
+    3982,
+    -4798
+   ]
+  },
+  "12416": {
+   "npc": "Kum'isha the Collector",
+   "zone": "Blasted Lands",
+   "x": 51.9,
+   "y": 35.3,
+   "p": [
+    0,
+    -11355,
+    -2980
+   ]
+  },
+  "7929": {
+   "npc": "Ugkragg",
+   "zone": "Burning Steppes",
+   "x": 38.4,
+   "y": 35.4,
+   "p": [
+    0,
+    -7722,
+    -1391
+   ]
+  },
+  "7969": {
+   "npc": "Calliard",
+   "zone": "Deadwind Pass",
+   "x": 48.3,
+   "y": 68.5,
+   "p": [
+    0,
+    -11008,
+    -2041
+   ]
+  },
+  "12422": {
+   "npc": "Injured Soldier",
+   "zone": "Eastern Plaguelands",
+   "x": 63,
+   "y": 43.3,
+   "p": [
+    0,
+    2450,
+    -4967
+   ]
+  },
+  "7947": {
+   "npc": "Xizzer Fizzbolt",
+   "zone": "Winterspring",
+   "x": 60.8,
+   "y": 38.6,
+   "p": [
+    1,
+    6706,
+    -4633
+   ]
+  },
+  "16023": {
+   "npc": "Rayan Dawnrisen",
+   "zone": "Azshara",
+   "x": 30,
+   "y": 40.2,
+   "p": [
+    1,
+    3982,
+    -4798
+   ]
+  },
+  "10504": {
+   "npc": "Kum'isha the Collector",
+   "zone": "Blasted Lands",
+   "x": 51.9,
+   "y": 35.3,
+   "p": [
+    0,
+    -11355,
+    -2980
+   ]
+  },
+  "15996": {
+   "npc": "Ugkragg",
+   "zone": "Burning Steppes",
+   "x": 38.4,
+   "y": 35.4,
+   "p": [
+    0,
+    -7722,
+    -1391
+   ]
+  },
+  "18645": {
+   "npc": "Hastings",
+   "zone": "Deadwind Pass",
+   "x": 47,
+   "y": 75.3,
+   "p": [
+    0,
+    -11122,
+    -2008
+   ]
+  },
+  "18587": {
+   "npc": "Caretaker Alen",
+   "zone": "Eastern Plaguelands",
+   "x": 69.8,
+   "y": 53.9,
+   "p": [
+    0,
+    2147,
+    -5259
+   ]
+  },
+  "18232": {
+   "npc": "Kaylaena Springwhisper",
+   "zone": "Mount Hyjal",
+   "x": 60.1,
+   "y": 61.2,
+   "p": [
+    1,
+    4888,
+    -3010
+   ]
+  },
+  "18631": {
+   "npc": "Khur Hornstriker",
+   "zone": "Silithus",
+   "x": 48.7,
+   "y": 37,
+   "p": [
+    1,
+    -6818,
+    841
+   ]
+  },
+  "10548": {
+   "npc": "Suspicious Adventurer",
+   "zone": "Western Plaguelands",
+   "x": 65.7,
+   "y": 76.1,
+   "p": [
+    0,
+    1185,
+    -2408
+   ]
+  },
+  "15094": {
+   "npc": "Hastings",
+   "zone": "Deadwind Pass",
+   "x": 47,
+   "y": 75.3,
+   "p": [
+    0,
+    -11122,
+    -2008
+   ]
+  },
+  "15084": {
+   "npc": "Quartermaster Miranda Breechlock",
+   "zone": "Eastern Plaguelands",
+   "x": 71.8,
+   "y": 50.3,
+   "p": [
+    0,
+    2250,
+    -5345
+   ]
+  },
+  "15075": {
+   "npc": "Earthcaller Franzahl",
+   "zone": "Winterspring",
+   "x": 54,
+   "y": 90.4,
+   "p": [
+    1,
+    4254,
+    -4151
+   ]
+  },
+  "15092": {
+   "npc": "Fallen Adventurer",
+   "zone": "Western Plaguelands",
+   "x": 38.2,
+   "y": 72.4,
+   "p": [
+    0,
+    1291,
+    -1226
+   ]
+  },
+  "15071": {
+   "npc": "Blixxrak",
+   "zone": "Winterspring",
+   "x": 61.7,
+   "y": 37.8,
+   "p": [
+    1,
+    6744,
+    -4697
+   ]
+  },
+  "14130": {
+   "npc": "Joy Ar'nareth",
+   "zone": "Azshara",
+   "x": 30,
+   "y": 40.1,
+   "p": [
+    1,
+    3986,
+    -4798
+   ]
+  },
+  "14046": {
+   "npc": "Kum'isha the Collector",
+   "zone": "Blasted Lands",
+   "x": 51.9,
+   "y": 35.3,
+   "p": [
+    0,
+    -11355,
+    -2980
+   ]
+  },
+  "13864": {
+   "npc": "Gorzeeki Wildeyes",
+   "zone": "Burning Steppes",
+   "x": 12.6,
+   "y": 31.5,
+   "p": [
+    0,
+    -7646,
+    -636
+   ]
+  },
+  "10036": {
+   "npc": "Hastings",
+   "zone": "Deadwind Pass",
+   "x": 47,
+   "y": 75.3,
+   "p": [
+    0,
+    -11122,
+    -2008
+   ]
+  },
+  "14108": {
+   "npc": "Egan",
+   "zone": "Eastern Plaguelands",
+   "x": 11.4,
+   "y": 26.6,
+   "p": [
+    0,
+    2929,
+    -2747
+   ]
+  },
+  "10025": {
+   "npc": "Hermit Ortell",
+   "zone": "Silithus",
+   "x": 67,
+   "y": 69.6,
+   "p": [
+    1,
+    -7575,
+    204
+   ]
+  },
+  "14141": {
+   "npc": "An Old Tombstone",
+   "zone": "Western Plaguelands",
+   "x": 49.9,
+   "y": 77.5,
+   "p": [
+    0,
+    1145,
+    -1729
+   ]
+  },
+  "21340": {
+   "npc": "Zelizax",
+   "zone": "Winterspring",
+   "x": 57.6,
+   "y": 88.1,
+   "p": [
+    1,
+    4363,
+    -4406
+   ]
+  }
+ },
+ "factionAH": {
+  "horde": [
+   {
+    "name": "Orgrimmar",
+    "p": [
+     1,
+     1678,
+     -4316
+    ]
+   },
+   {
+    "name": "Thunder Bluff",
+    "p": [
+     1,
+     -1197,
+     30
+    ]
+   },
+   {
+    "name": "Undercity",
+    "p": [
+     0,
+     1569,
+     268
+    ]
+   }
+  ],
+  "alliance": [
+   {
+    "name": "Stormwind",
+    "p": [
+     0,
+     -8833,
+     479
+    ]
+   },
+   {
+    "name": "Ironforge",
+    "p": [
+     0,
+     -4822,
+     -1155
+    ]
+   },
+   {
+    "name": "Darnassus",
+    "p": [
+     1,
+     9950,
+     2280
+    ]
+   }
+  ]
+ }
+}

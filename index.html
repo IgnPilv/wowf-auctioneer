@@ -1,0 +1,1624 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AH margin monitor</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f5f1; --card:#fff; --ink:#1d1c1a; --mute:#6b6861; --line:#e2dfd7; --good:#18794e; --bad:#b42318; --warn:#9a6700; --buy:#2f6fb3; --sell:#c2571a; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#161514; --card:#201f1d; --ink:#ecebe7; --mute:#a09c93; --line:#34322e; --good:#4cc38a; --bad:#ff8a7a; --warn:#e2b340; --buy:#6aa9e9; --sell:#f0935a; } }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin:0; font:14px/1.45 system-ui, "Segoe UI", sans-serif; background:var(--bg); color:var(--ink); }
+  main { max-width:none; margin:0; padding:14px 16px 48px; }
+  h1 { font-size:20px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 10px; }
+  .sub { color:var(--mute); margin:0 0 16px; }
+  html { scroll-padding-top:64px; }
+  #top { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 28px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); } #top h1 { margin:0; }
+  #topFigs { display:flex; gap:28px; } #topFigs span { display:block; font-size:12px; line-height:1.3; color:var(--mute); } #topFigs b { font-size:18px; line-height:1.25; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  @media (max-width:700px) { #top h1 { display:none; } #topFigs { flex:1; justify-content:space-between; } }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
+  .bar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:end; }
+  label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--mute); }
+  select, input, button { font:inherit; color:inherit; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:5px 8px; }
+  input[type=number] { width:86px; }
+  button { cursor:pointer; } button.on { background:var(--ink); color:var(--bg); border-color:var(--ink); }
+  .tablewrap { overflow-x:auto; }
+  table { border-collapse:collapse; width:100%; font-variant-numeric:tabular-nums; }
+  th, td { padding:6px 8px; text-align:right; border-bottom:1px solid var(--line); white-space:nowrap; }
+  #scan td:first-child { white-space:normal; min-width:180px; }
+  #scan th { white-space:normal; }
+  th:first-child, td:first-child { text-align:left; }
+  th { font-size:12px; font-weight:600; color:var(--mute); cursor:default; }
+  th[data-k] { cursor:pointer; }
+  tr.home td { font-weight:600; }
+  a { color:inherit; } .good { color:var(--good); } .bad { color:var(--bad); } .warn { color:var(--warn); } .mute { color:var(--mute); }
+  .big { font-size:26px; font-weight:650; } .stat { display:flex; gap:28px; flex-wrap:wrap; margin:6px 0 10px; }
+  .stat div span { display:block; font-size:12px; color:var(--mute); }
+  .tabs { display:flex; gap:6px; flex-wrap:wrap; margin:10px 0; }
+  .x { border:0; background:none; color:var(--mute); padding:0 4px; }
+  svg text { fill:var(--mute); font-size:11px; }
+  /* chart series colours: checked for colour-blind separation and contrast on both surfaces */
+  :root { --c-sell:#c2571a; --c-buy:#2f6fb3; }
+  @media (prefers-color-scheme: dark) { :root { --c-sell:#dc7f47; --c-buy:#5796d6; } }
+  /* side by side when the window is wide enough for more than one, stacked otherwise */
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(640px, 100%), 1fr)); gap:16px; align-items:start; }
+  .tiles > * { min-width:0; margin:0; }
+  .grip { border:0; background:none; padding:0 4px 0 0; font-size:16px; line-height:1; color:var(--mute); cursor:grab; touch-action:none; }
+  #watch.sorting, #watch.sorting * { cursor:grabbing !important; }
+  #watch.wlist { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:2px 14px; } #watch.wlist:empty { display:none; }
+  .wrow { display:grid; grid-template-columns:20px 24px minmax(150px,2fr) 124px minmax(64px,.7fr) minmax(64px,.7fr) minmax(70px,.8fr) minmax(54px,.5fr) minmax(54px,.5fr) minmax(104px,.9fr) 24px 24px; gap:8px; align-items:center; padding:6px 0; cursor:pointer; user-select:none; -webkit-user-select:none; font-variant-numeric:tabular-nums; }
+  .wrow > :nth-child(n+5):nth-child(-n+10) { text-align:right; } .wrow.whead { font-size:12px; color:var(--mute); cursor:default; padding:8px 0 4px; }
+  .witem { border-top:1px solid var(--line); } .witem:hover > .wrow, .witem.open > .wrow { background:color-mix(in srgb, var(--ink) 4%, transparent); }
+  .wname { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } .c-spark { height:26px; line-height:0; } .c-spark svg { display:block; } .whead .c-spark { height:auto; line-height:inherit; }
+  .wchip { display:inline-block; font-size:12px; padding:0 7px; border:1px solid var(--line); border-radius:6px; margin-left:4px; white-space:nowrap; } .wchip.warn { color:var(--warn); border-color:var(--warn); } .wchip.good { color:var(--good); }
+  .tfig { display:grid; grid-template-columns:repeat(auto-fit, minmax(200px, 1fr)); gap:12px; } .tfig > div { background:rgba(127,127,127,.10); border-radius:8px; padding:10px 12px; } .tfig span { display:block; font-size:12px; color:var(--mute); }
+  .tbar { display:flex; height:8px; border-radius:4px; overflow:hidden; margin-top:8px; background:var(--line); } .tbar i { display:block; }
+  .attn { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); } .attn-t { flex:1; min-width:0; } .attn .wchip { margin-left:0; min-width:84px; text-align:center; }
+  .wchip.bad { color:var(--bad); border-color:var(--bad); } tr.lot td { font-size:13px; }
+  .chev { transition:transform .12s; } .witem.open .chev { transform:rotate(90deg); }
+  .wbody { padding:8px 0 14px; cursor:auto; }
+  .witem.dragging { opacity:.55; outline:2px dashed var(--mute); outline-offset:-2px; }
+  @media (max-width:820px) { .wrow { grid-template-columns:20px 24px minmax(0,1fr) auto auto auto 24px 24px; } .c-spark, .c-px, .c-spd { display:none; } }
+  .ico { display:inline-block; vertical-align:middle; border-radius:4px; border:1px solid var(--line); background:var(--line); object-fit:cover; margin-right:6px; }
+  .ico.big { border-radius:6px; margin-right:8px; } .ico.miss { visibility:hidden; }
+  #watchBox { margin-bottom:16px; } #watchBox:not([open]) > summary { margin-bottom:0 !important; }
+  #chartDlg { width:min(96vw, 2200px); max-height:94vh; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  #chartDlg::backdrop { background:rgba(0,0,0,.6); }
+  .chart { position:relative; margin:10px 0 18px; } .chart svg { display:block; width:100%; height:auto; }
+  .chart h3 { font-size:13px; margin:0 0 2px; } .chart .legend { display:flex; gap:14px; font-size:12px; color:var(--mute); margin-bottom:2px; }
+  .chart .legend i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:5px; }
+  .chart .tip { position:absolute; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font-size:12px; white-space:nowrap; box-shadow:0 2px 8px rgba(0,0,0,.18); }
+  .chart .tip i { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:5px; }
+  footer { color:var(--mute); font-size:12px; }
+  #scan th:first-child, #scan td:first-child { text-align:center; min-width:0; width:34px; white-space:nowrap; }
+  #scan td:nth-child(2), #scan th:nth-child(2) { text-align:left; white-space:normal; min-width:180px; }
+  .star { border:0; background:none; padding:0 2px; font-size:17px; line-height:1; color:var(--mute); } .star.on { color:var(--warn); }
+  .okbtn { color:var(--good); border-color:var(--good); padding:2px 8px; } .failbtn { color:var(--bad); border-color:var(--bad); padding:2px 8px; }
+  #results { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; } #results:empty { display:none; }
+  /* best time to buy and sell */
+  .tmcards { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap:12px; margin-top:14px; }
+  .tmc { border:1px solid var(--line); border-radius:8px; padding:12px 14px; min-width:0; }
+  .tmc-k { display:flex; align-items:center; gap:7px; font-size:12px; color:var(--mute); } .tmc-k i { width:10px; height:10px; border-radius:50%; flex:none; }
+  .tmc-v { font-size:22px; font-weight:650; line-height:1.25; margin:4px 0 2px; } .tmc-next { color:var(--mute); margin-bottom:8px; }
+  .tmc-r { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 12px; padding:6px 0; border-top:1px solid var(--line); } .tmc-r b { font-variant-numeric:tabular-nums; }
+  .tmc-r small { grid-column:1 / -1; font-size:12px; color:var(--mute); }
+  .tmplots { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap:8px 28px; margin-top:18px; } .tmplots .chart { margin:0; min-width:0; } .tmplots svg { height:auto; outline-offset:2px; touch-action:pan-y; }
+  .tmh { font-size:13px; margin:18px 0 4px; } .tmh span { font-weight:400; }
+  #tmMine td.best { font-weight:650; background:color-mix(in srgb, var(--good) 16%, transparent); }
+  @media (max-width:700px) { #tmMine .blk { display:none; } #tmMine th { white-space:normal; } #tmMine td:first-child { white-space:normal; } }
+</style>
+</head>
+<body>
+<header id="top">
+  <h1>Auction house margin monitor</h1>
+  <div id="topFigs" aria-label="From My trades"></div>
+</header>
+<main>
+  <p class="sub" id="status">Loading…</p>
+
+  <div class="card bar">
+    <label>Region <select id="region"></select></label>
+    <label>Realm type <select id="set"></select></label>
+    <label>Buy on <select id="buy"><option>horde</option><option>neutral</option><option>alliance</option></select></label>
+    <label>Sell on <select id="sell"><option>neutral</option><option>horde</option><option>alliance</option></select></label>
+    <label>Cut on sell house, % <input id="cut" type="number" min="0" max="50" step="1"></label>
+    <span class="mute" style="max-width:420px">The cut is what the auction house keeps from a sale. 15% neutral and 5% faction are assumed; change it if the game shows otherwise. Deposits are not counted.</span>
+  </div>
+
+  <div class="card" style="position:relative">
+    <label>Check any item <input id="search" type="search" placeholder="Type an item name, e.g. arcanite bar" autocomplete="off" style="width:min(460px,100%)"></label>
+    <div id="results"></div>
+    <label style="margin-top:10px">Trade log from the game <input id="logPaste" type="text" placeholder="In game press Copy log and Ctrl+C, then Ctrl+V anywhere on this page" autocomplete="off" style="width:min(460px,100%)"></label>
+    <div id="logMsg" class="mute" role="status" style="font-size:12px;margin-top:4px"></div>
+  </div>
+
+  <dialog id="chartDlg" onclick="if(event.target===this)this.close()">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px"><b id="chartDlgTitle" style="font-size:16px"></b><button onclick="$('chartDlg').close()">Close</button></div>
+    <div id="chartDlgBody"></div>
+  </dialog>
+  <details id="watchBox" open>
+    <summary class="card" style="cursor:pointer;margin-bottom:12px"><b style="font-size:16px">Watched items</b> <span class="mute" id="watchHead"></span></summary>
+    <div id="watch" class="wlist"></div>
+  </details>
+
+  <details class="card" id="stockBox" open>
+    <summary style="cursor:pointer"><b style="font-size:16px">In inventory</b> <span class="mute" id="stockHead"></span></summary>
+    <div class="tablewrap" style="margin-top:8px"><table id="stock"></table></div>
+    <div class="mute" id="stockNote" style="font-size:12px;margin-top:6px"></div>
+  </details>
+
+  <details class="card" id="tradesBox">
+    <summary style="cursor:pointer"><b style="font-size:16px">My trades</b> <span class="mute" id="tHead"></span></summary>
+    <div class="bar" style="margin-top:12px">
+      <label>Item <input id="tItem" type="text" autocomplete="off" placeholder="Item name" style="width:240px" list="tItems"><datalist id="tItems"></datalist></label>
+      <label title="How many you bought. Each one becomes its own row, so they can sell or fail separately. Every price in this form is for ONE item, not for the lot.">How many <input id="tCopies" type="number" value="1" min="1" max="50" style="width:70px"></label>
+      <label>Bought on <select id="tBuyH"><option>horde</option><option>neutral</option><option>alliance</option></select></label>
+      <label title="What you paid for ONE item, not for the whole stack. Type gold (1.6666) or coins (1g 66s 66c, 45s).">Bought at, <b>each</b> <input id="tBuy" type="text" inputmode="decimal" placeholder="e.g. 0.26 or 26s 24c" style="width:150px"></label>
+      <label>Sold on <select id="tSellH"><option>neutral</option><option>horde</option><option>alliance</option></select></label>
+      <label title="The unit price you listed at: the price of ONE item, as the Create Auction window shows it. Type gold (1.6666) or coins (1g 66s 66c, 45s).">Listed at, <b>each</b> <input id="tList" type="text" inputmode="decimal" placeholder="e.g. 0.44 or 44s" style="width:150px"></label>
+      <label>Listed for <select id="tHours"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24" selected>24 hours</option></select></label>
+      <label title="What a vendor pays for one. Looked up for you when the item is known; type it if it is not, and it is remembered for next time.">Vendor price, <b>each</b> <input id="tVend" type="text" inputmode="decimal" placeholder="looked up" style="width:120px"></label>
+      <label title="Deposit for ONE item: vendor price × the rate for this house and length. If you posted a stack, divide the game's deposit by the stack size. Leave empty to have it worked out.">Deposit, <b>each</b> <input id="tDep" type="text" inputmode="decimal" placeholder="auto" style="width:120px"></label>
+      <label>Status <select id="tStatus"><option value="listed">Listed, checking</option><option value="holding">Holding, not listed</option><option value="sold">Sold</option><option value="expired">Expired</option><option value="cancelled">Cancelled</option></select></label>
+      <label>Comment <input id="tNote" type="text" maxlength="200" placeholder="optional" style="width:200px"></label>
+      <button id="tAdd" title="Adds one row per item. Enter in any field does the same.">Add</button>
+    </div>
+    <div id="tPreview" class="mute" style="font-size:12px;margin:6px 0 0">Every price is for <b>one item</b>, not the whole stack. Type gold (1.6666) or coins (1g 66s 66c, 45s).</div>
+    <div id="tTotals" style="margin:14px 0 4px"></div>
+    <div id="tAttn"></div>
+    <details id="tMoreBox" style="margin:12px 0 8px" hidden><summary style="cursor:pointer"><b>More figures</b> <span class="mute">best and worst cases, resell and scrap value</span></summary>
+      <div class="stat" id="tTotalsOld" style="margin:10px 0 4px"></div>
+      <p class="mute" id="tSummary" style="margin:10px 0 6px"></p>
+    </details>
+    <details id="tAnBox" style="margin:8px 0"><summary style="cursor:pointer"><b>Analytics</b> <span class="mute" id="tAnHead"></span></summary>
+      <div class="stat" id="tAn" style="margin:10px 0 4px"></div>
+      <div class="tablewrap"><table id="tAnItems"></table></div>
+    </details>
+    <div id="tHold"></div>
+    <div class="tabs" id="tTabs" style="margin:14px 0 0"></div>
+    <p id="tGroupBtns" class="mute" style="margin:6px 0 4px" hidden>One line per item: click it for its lots, and a lot for every row. <button onclick="allGroups(true)">Expand all</button> <button onclick="allGroups(false)">Collapse all</button> <button onclick="downloadTrades()" title="Save the whole trade log as a spreadsheet file">Download CSV</button> <span>Prices are per item; If all sell, Profit and At risk are totals.</span></p>
+    <div class="tablewrap"><table id="trades"></table></div>
+  </details>
+
+  <details class="card" id="timingBox">
+    <summary style="cursor:pointer"><b style="font-size:16px">Best time to buy and sell</b> <span class="mute" id="tmHead"></span></summary>
+    <div id="tmCards" class="tmcards"></div>
+    <p id="tmGist" class="mute" style="margin:12px 0 0"></p>
+    <div id="tmPlots" class="tmplots" hidden><div class="chart" id="tmByHour"></div><div class="chart" id="tmByDay"></div></div>
+    <div id="tmMineBox" hidden>
+      <h3 class="tmh">Your items <span class="mute" id="tmMineHead"></span></h3>
+      <div class="tablewrap"><table id="tmMine"></table></div>
+    </div>
+    <details style="margin-top:14px"><summary style="cursor:pointer"><b>All figures</b> <span class="mute">every hour and weekday, with undercutting and margin</span></summary>
+      <div class="tablewrap" style="margin-top:8px"><table id="tmHours"></table></div>
+      <div class="tablewrap" style="margin-top:14px"><table id="tmDays"></table></div>
+    </details>
+    <details style="margin-top:8px"><summary style="cursor:pointer"><b>How this is worked out</b></summary><div class="mute" id="tmNote" style="margin-top:6px;max-width:900px"></div></details>
+    <p class="mute" style="margin:12px 0 0;font-size:12px"><span id="tmAge"></span> <button onclick="loadTiming(true)">Recalculate now</button></p>
+  </details>
+
+  <details class="card" id="scanBox">
+    <summary style="cursor:pointer"><b style="font-size:16px">Scanner: every item on both houses</b> <span class="mute">flips between the houses, item lists, tailoring crafts, buy out and relist</span></summary>
+    <div style="height:12px"></div>
+    <div class="bar" id="scanbar">
+      <label>Min margin, % <input id="minMargin" type="number" value="15" min="1"></label>
+      <label>Min profit per unit, g <input id="minNet" type="number" value="0.5" min="0" step="0.1"></label>
+      <label>Min sold per day <input id="minSpd" type="number" value="0.5" min="0" step="0.1"></label>
+      <label>Min listings on sell house <input id="minSellN" type="number" value="2" min="1"></label>
+      <label>History window, days <input id="days" type="number" value="14" min="3" max="90"></label>
+      <button id="rescan">Scan</button>
+    </div>
+    <div class="tabs" id="lists" style="margin-bottom:0"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="bar" id="resetbar" hidden style="margin:10px 0">
+      <label>House <select id="rHouse"><option>neutral</option><option>horde</option><option>alliance</option></select></label>
+      <label>Budget, g <input id="rBudget" type="number" value="50" min="1" step="5" style="width:90px"></label>
+      <label>Min profit, g <input id="rMinProfit" type="number" value="2" min="0" step="0.5" style="width:90px"></label>
+      <label>Min sold/day (region) <input id="rMinSpd" type="number" value="2" min="0" step="1" style="width:90px"></label>
+      <label>Clears within, days <input id="rMaxDays" type="number" value="3" min="0.5" step="0.5" style="width:90px"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input id="rWhole" type="checkbox"> whole order book only</label>
+      <label style="flex-direction:row;align-items:center;gap:6px" title="Hides items where the other house holds at least twice as many units, cheaper than your relist price after the cut"><input id="rSafe" type="checkbox" checked> hide easy-to-restock items</label>
+    </div>
+    <div class="bar" id="craftbar" hidden style="margin:10px 0">
+      <label>Your tailoring skill: <b id="skillv" style="color:var(--ink)">300</b>
+        <input id="skill" type="range" min="1" max="375" value="300" style="width:320px;padding:0"></label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input id="cProfit" type="checkbox" checked> Only profitable</label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input id="cUps" type="checkbox"> Only recipes that still give skill-ups</label>
+      <label style="flex-direction:row;align-items:center;gap:6px"><input id="cEst" type="checkbox"> Hide estimated prices</label>
+    </div>
+    <p class="mute" id="scaninfo"></p>
+    <div class="tablewrap"><table id="scan"></table></div>
+  </details>
+
+  <details class="card" id="bzBox">
+    <summary style="cursor:pointer"><b style="font-size:16px">Blizzard feed: full order book</b> <span class="mute" id="bzHead"></span></summary>
+    <p class="mute" style="margin:12px 0 10px">Paste the client ID and secret from develop.battle.net here. They are saved only in a file on this computer and sent only to Blizzard.</p>
+    <div class="bar">
+      <label>Client ID <input id="bzId" type="text" autocomplete="off" style="width:300px"></label>
+      <label>Client secret <input id="bzSecret" type="password" autocomplete="off" style="width:300px"></label>
+      <button id="bzSave">Save and test</button>
+      <button id="bzClear">Forget credentials</button>
+    </div>
+    <div id="bzStatus" style="margin-top:10px"></div>
+  </details>
+
+  <footer>
+    <a href="https://umbralmarket.com/forever">Data by Umbral Market</a> · prices refresh about once an hour, so a check every 15 minutes mostly confirms the same scan until a new one lands ·
+    "Sold per day" and "avg sale" are region-wide figures for all houses together, not for the sell house alone.
+  </footer>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c]));
+const money = (c) => { if (c == null) return '–'; const s = c < 0 ? '-' : ''; c = Math.abs(Math.round(c)); if (c < 100) return s + c + 'c'; const g = Math.floor(c / 10000), sv = Math.floor(c % 10000 / 100); return s + (g ? g + 'g ' : '') + String(sv).padStart(g ? 2 : 1, '0') + 's'; };
+const pct = (m) => m == null ? '–' : (m * 100).toFixed(0) + '%';
+const ago = (sec) => { if (!sec) return '–'; const m = Math.round((Date.now() / 1000 - sec) / 60); return m < 90 ? m + ' min ago' : (m / 60).toFixed(1) + ' h ago'; };
+// in-game icon of an item, served and cached by this server; hidden when Blizzard has none
+const icon = (id, px = 18) => `<img class="ico${px > 24 ? ' big' : ''}" src="/icon/${id}" width="${px}" height="${px}" alt="" loading="lazy" draggable="false" onerror="this.classList.add('miss')">`;
+const whLink = (id) => `<a class="mute" style="font-size:12px;margin-left:4px" title="Open on Wowhead (WoW Forever)" href="https://www.wowhead.com/forever/item=${id}" target="_blank" rel="noopener">Wowhead</a>`;
+const itemLink = (id, name) => `<a href="https://umbralmarket.com/forever/item/${id}" target="_blank" rel="noopener" title="Open on Umbral Market">${esc(name)}</a>${whLink(id)}`;
+// ---------- updating in place ----------
+// Puts new HTML into an element by changing only what differs, so an automatic update keeps the scroll position, open
+// sections, the cursor, selected text and anything typed but not saved. data-key pairs up rows that can move or
+// disappear; the contents of data-keep elements belong to the code that fills them.
+const keyOf = (n) => (n.nodeType === 1 ? n.dataset.key ?? n.dataset.wid ?? null : null);
+function morph(el, html) {
+  const next = el.cloneNode(false); next.innerHTML = html;
+  const act = document.activeElement, held = act && act !== el && el.contains(act) ? act : null;
+  const sel = held && held.nodeName === 'INPUT' ? [held.selectionStart, held.selectionEnd] : null;
+  morphKids(el, next);
+  if (held && held.isConnected && document.activeElement !== held) { // it was moved to another place in the list
+    held.focus({ preventScroll: true });
+    if (sel && sel[0] != null) held.setSelectionRange(sel[0], sel[1]);
+  }
+}
+function morphKids(a, b) {
+  const want = new Set([...b.childNodes].map(keyOf).filter((k) => k != null)), keyed = new Map();
+  for (const n of [...a.childNodes]) {
+    const k = keyOf(n); if (k == null) continue;
+    if (!want.has(k) || keyed.has(k)) n.remove(); else keyed.set(k, n);
+  }
+  let cur = a.firstChild;
+  for (const n of [...b.childNodes]) {
+    const k = keyOf(n); let m = null;
+    if (k != null) { m = keyed.get(k) || null; keyed.delete(k); if (m && m.nodeName !== n.nodeName) m = null; }
+    else for (m = cur; m && (keyOf(m) != null || m.nodeName !== n.nodeName); ) m = m.nextSibling;
+    if (!m) { a.insertBefore(n, cur); continue; }
+    if (m === cur) cur = cur.nextSibling; else a.insertBefore(m, cur);
+    morphNode(m, n);
+  }
+  while (cur) { const x = cur.nextSibling; cur.remove(); cur = x; }
+}
+const defaultOpt = (s) => ([...s.options].find((o) => o.defaultSelected) || s.options[0])?.value;
+function morphNode(o, n) {
+  if (o.nodeType !== 1) { if (o.data !== n.data) o.data = n.data; return; }
+  if (n.hasAttribute('data-keep')) return;
+  const input = o.nodeName === 'INPUT', select = o.nodeName === 'SELECT', was = o.value;
+  const untouched = input ? was === o.defaultValue : select && was === defaultOpt(o); // nothing typed or picked that is not saved yet
+  const sameImg = o.nodeName === 'IMG' && o.getAttribute('src') === n.getAttribute('src'); // keeps the mark of an icon that does not exist
+  for (const { name, value } of [...n.attributes]) if (!(sameImg && name === 'class') && o.getAttribute(name) !== value) o.setAttribute(name, value);
+  for (const { name } of [...o.attributes]) if (!n.hasAttribute(name) && !(name === 'open' && o.nodeName === 'DETAILS')) o.removeAttribute(name);
+  morphKids(o, n);
+  if (input) { const v = untouched ? o.defaultValue : was; if (o.value !== v) o.value = v; }
+  if (select) { const v = untouched ? defaultOpt(o) : was; if (o.value !== v) o.value = v; if (o.selectedIndex < 0) o.value = defaultOpt(o); }
+}
+const getJson = async (url) => { const r = await (await fetch(url, { signal: AbortSignal.timeout(60e3) })).json(); if (r.error) throw new Error(r.error); return r; };
+
+let state, scanData, tab = 'persistent', list = '', sortK = 'flip', sortDir = -1;
+
+async function post(body) { await fetch('/api/config', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }); }
+
+let liveKey = null, stateSeq = 0, rescanning = false;
+async function loadState(first) {
+  const seq = ++stateSeq, s = await getJson('/api/state');
+  if (seq !== stateSeq) return; // a newer request is on its way
+  if (!first && !s.lastPoll && state?.lastPoll) return; // the app has just restarted and has no prices yet: keep showing the last ones
+  state = s;
+  const c = state.cfg;
+  if (first) {
+    $('region').innerHTML = c.regions.map((r) => `<option value="${r}">${r.toUpperCase()}</option>`).join('');
+    renderBz(state.blizzard);
+  }
+  // the settings can also be changed from another device
+  if (first || ($('region').value !== c.home.region && document.activeElement !== $('region'))) { $('region').value = c.home.region; fillSets(); }
+  for (const [id, v] of [['set', c.home.set], ['buy', c.buy], ['sell', c.sell], ['cut', Math.round(c.cuts[c.sell] * 100)]]) if (first || document.activeElement !== $(id)) $(id).value = v;
+  renderStatus();
+  if (!state.lastPoll) setTimeout(() => loadState().catch(() => {}), 3000);
+  // new prices or other houses: bring everything that is worked out from them up to date too
+  const lk = JSON.stringify([state.lastPoll, state.ages, c.home, c.buy, c.sell, c.cuts]), fresh = liveKey !== null && lk !== liveKey;
+  liveKey = lk;
+  if (fresh) refreshPrices();
+  renderWatch();
+}
+function renderStatus() {
+  const c = state.cfg, next = Math.max(0, Math.round((state.nextPoll - Date.now()) / 60000));
+  morph($('status'), (state.lastPoll
+    ? `Last check ${new Date(state.lastPoll).toLocaleTimeString()} · next in about ${next} min · checks every ${c.pollMinutes} min` + (state.lastPollError ? ` · <span class="bad">last check had an error: ${esc(state.lastPollError)}</span>` : '')
+    : 'First check running…') + `<br>` +
+    (state.ages || []).map((a) => `<b>${a.faction}</b> prices scanned ${ago(a.prices)}${a.book ? `, order book ${ago(a.book)}` : ''}`).join(' · ') +
+    ` <button id="rescanAll" onclick="rescan()" style="margin-left:8px" ${rescanning ? 'disabled' : ''}>${rescanning ? 'Rescanning, up to a minute…' : 'Rescan prices now'}</button> <span class="mute">Blizzard publishes a new scan about once an hour. This page updates by itself.</span>` +
+    (offSince && Date.now() - offSince > 12e3 ? `<br><b class="bad">No connection to the app since ${new Date(offSince).toLocaleTimeString()}.</b> The figures below may be out of date; it keeps trying.` : ''));
+}
+// Everything on the page that is worked out from prices, loaded again in the background; the old figures stay until the new ones are in.
+function refreshPrices() {
+  histMemo.clear();
+  loadTrades().catch(() => {});
+  if (scanData) runScan(true).catch(() => {});
+  if (craftMode && craftData) getJson('/api/crafts?profession=tailoring').then((r) => { craftData = r; if (craftMode) renderCrafts(); }).catch(() => {});
+  else craftData = null;
+  if (resetMode && resetData) {
+    const key = resetKey, [house, budget, minProfit] = key.split(':');
+    getJson(`/api/reset?house=${house}&budget=${budget}&minProfit=${minProfit}`).then((r) => { if (key !== resetKey) return; resetData = r; if (resetMode && !$('resetbar').contains(document.activeElement)) renderReset(); }).catch(() => {});
+  } else resetData = null;
+  for (const w of state.watch) {
+    if ($('book-' + w.id)?.parentElement.open) loadBook(w.id).catch(() => {});
+    if ($('bh-' + w.id)?.parentElement.open) loadBookHistory(w.id).catch(() => {});
+  }
+}
+// ---------- the page updates by itself ----------
+// Every 5 seconds a tiny request asks whether anything changed; only then is the changed part loaded. A page nobody is
+// looking at does not ask, and catches up as soon as it is shown again.
+let syncBusy = false, offSince = 0, pressed = false, timingRev = null;
+async function sync() {
+  if (document.hidden || syncBusy || pressed) return;
+  syncBusy = true;
+  try {
+    const v = await getJson('/api/version');
+    offSince = 0;
+    if (v.ready) { // false for a moment after the app restarts
+      if (v.state !== state.rev) await loadState();
+      if (v.trades !== tradeData?.rev) await loadTrades();
+      if (timingRev !== null && v.timing !== timingRev) loadTiming().catch(() => {});
+      timingRev = v.timing;
+    }
+  } catch (e) { offSince ||= Date.now(); console.warn('update: ' + e.message); }
+  syncBusy = false;
+  renderStatus();
+}
+// Once a minute: the ages, time left and "ends soon" notes move on even when no new figures came in.
+function tick() {
+  if (document.hidden || pressed) return;
+  renderStatus(); renderWatch(); renderTrades();
+  if (scanStale) runScan(true).catch(() => {}); else if (scanData && !craftMode && !resetMode) renderScan();
+}
+addEventListener('pointerdown', () => { pressed = true; }, true); // no changes under a button while it is being pressed
+for (const ev of ['pointerup', 'pointercancel', 'dragend']) addEventListener(ev, () => setTimeout(() => { pressed = false; }), true);
+addEventListener('blur', () => { pressed = false; }); // the window lost the pointer
+function fillSets() { $('set').innerHTML = (state.realms[$('region').value] || []).map((s) => `<option value="${s.set}">${esc(s.label)}</option>`).join(''); }
+
+// ---------- watched items: one dense row each, the full card opens in place ----------
+// 7-day price history, shared by the row sparkline and the big chart, so both use one request
+const histMemo = new Map();
+function watchHist(id) {
+  const c = state.cfg, k = `${id}:${c.home.region}:${c.home.set}:${c.buy}:${c.sell}`, m = histMemo.get(k);
+  if (m && m.at > Date.now() - 600e3) return m.p; // cleared when new prices come in
+  const p = fetch(`/api/watch/history?id=${id}&region=${c.home.region}&set=${c.home.set}`).then((r) => r.json());
+  histMemo.set(k, { at: Date.now(), p }); p.catch(() => histMemo.delete(k));
+  return p;
+}
+const watchOpen = new Set(JSON.parse(localStorage.getItem('watchOpen') || '[]'));
+function toggleWatchRow(id, force) {
+  const it = document.querySelector(`#watch > .witem[data-wid="${id}"]`); if (!it) return;
+  const open = force ?? !watchOpen.has(id);
+  if (open) watchOpen.add(id); else watchOpen.delete(id);
+  localStorage.setItem('watchOpen', JSON.stringify([...watchOpen]));
+  it.classList.toggle('open', open);
+  it.querySelector('.wbody').hidden = !open;
+  const ch = it.querySelector('.chev'); ch.setAttribute('aria-expanded', open); ch.title = open ? 'Close' : 'Open the chart and order book';
+  if (open) drawChart(id).catch(() => {});
+}
+async function drawSpark(id) {
+  const el = $('spark-' + id); if (!el) return;
+  const h = await watchHist(id);
+  if (h.error || !h.buy.length || !h.sell.length) { el.innerHTML = ''; return; }
+  const W = 120, H = 26, all = [...h.buy, ...h.sell], t0 = Math.min(...all.map((p) => p.ts)), t1 = Math.max(...all.map((p) => p.ts));
+  const vs = all.map((p) => p.minp).sort((a, b) => a - b), v1 = vs[Math.floor(vs.length * 0.98)] * 1.05 || 1; // rare spikes are clipped, as in the small chart
+  const pts = (a) => a.map((p) => ((p.ts - t0) / (t1 - t0 || 1) * W).toFixed(1) + ',' + (1.5 + (1 - Math.min(p.minp, v1) / v1) * (H - 3)).toFixed(1)).join(' ');
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-label="Lowest price on both houses over 7 days"><title>Last 7 days: lowest on ${state.cfg.sell} (orange) and on ${state.cfg.buy} (blue)</title>
+    <polyline fill="none" stroke="var(--buy)" stroke-width="1.3" points="${pts(h.buy)}"/><polyline fill="none" stroke="var(--sell)" stroke-width="1.3" points="${pts(h.sell)}"/></svg>`;
+}
+// "Yours" cell: my open positions in the item, and whether my cheapest listing is still the lowest on the sell house
+function fillYours() {
+  if (!state?.watch) return;
+  const c = state.cfg;
+  for (const w of state.watch) {
+    const el = $('yours-' + w.id); if (!el) continue;
+    const mine = (tradeData?.trades || []).filter((t) => t.item_id === w.id && (t.status === 'listed' || t.status === 'holding'));
+    const listed = mine.filter((t) => t.status === 'listed' && t.list_price), held = mine.length - listed.length;
+    const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0);
+    if (!mine.length) { el.innerHTML = '<span class="mute">–</span>'; continue; }
+    let html = '';
+    if (listed.length) {
+      const lo = Math.min(...listed.map((t) => t.list_price)), low = w.rows.find((r) => r.region === c.home.region && r.set === c.home.set)?.sell?.minp;
+      const under = low != null && low < lo;
+      html += `<span class="wchip ${under ? 'warn' : 'good'}" title="${under ? `Lowest on ${c.sell} is ${coin(low)}, ${coin(lo - low)} under your ${coin(lo)}` : `Your ${coin(lo)} is the lowest on ${c.sell}`}">${units(listed)} ${under ? 'undercut' : 'cheapest'}</span>`;
+    }
+    if (held) html += `<span class="wchip" title="Bought, not listed yet">${units(mine) - units(listed)} held</span>`;
+    el.innerHTML = html;
+  }
+}
+async function renderWatch() {
+  if (watchDrag) return;
+  const c = state.cfg;
+  const cap = (s) => s[0].toUpperCase() + s.slice(1);
+  const headRow = `<div class="wrow whead"><span></span><span></span><span>Item</span><span class="c-spark">7 days</span><span class="c-px">${cap(c.buy)} low</span><span class="c-px">${cap(c.sell)} low</span><span title="For one item, after the cut">Net</span><span>Margin</span><span class="c-spd" title="Region-wide sales per day">Sold/day</span><span>Yours</span><span></span><span></span></div>`;
+  morph($('watch'), (state.watch.length ? headRow : '') + state.watch.map((w) => {
+    const home = w.rows.find((r) => r.region === c.home.region && r.set === c.home.set), ok = home && home.net != null;
+    const fav = (c.favorites || []).includes(w.id), open = watchOpen.has(w.id), cls = ok ? (home.net > 0 ? 'good' : 'bad') : '';
+    const head = ok ? `
+      <div class="stat">
+        <div><span title="For ONE item">Net per unit after the cut</span><b class="big ${cls}">${money(home.net)}</b></div>
+        <div><span>Margin on buy price</span><b class="big ${cls}">${pct(home.margin)}</b></div>
+        <div><span>Lowest on ${c.buy}</span><b class="big">${money(home.buy.minp)}</b> <span>${home.buy.qty} listed · scanned ${ago(home.buy.scanned)}</span></div>
+        <div><span>Lowest on ${c.sell}</span><b class="big">${money(home.sell.minp)}</b> <span>${home.sell.qty} listed · scanned ${ago(home.sell.scanned)}</span></div>
+      </div>` : `<p class="warn">Not listed on both houses of the selected realm right now.</p>`;
+    return `<div class="witem${open ? ' open' : ''}" data-wid="${w.id}">
+      <div class="wrow" title="Click to open, drag to rearrange">
+        <button class="grip" title="Drag to rearrange, or use the arrow keys" aria-label="Move ${esc(w.name)}">⠿</button>
+        <button class="star ${fav ? 'on' : ''}" title="${fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="toggleFav(${w.id})">${fav ? '★' : '☆'}</button>
+        <span class="wname">${icon(w.id, 24)}<b>${esc(w.name)}</b></span>
+        <span class="c-spark" data-keep data-key="spark" id="spark-${w.id}"></span>
+        <span class="c-px">${ok ? money(home.buy.minp) : '–'}</span>
+        <span class="c-px">${ok ? money(home.sell.minp) : '–'}</span>
+        <span class="${cls}"><b>${ok ? (home.net > 0 ? '+' : '') + money(home.net) : '–'}</b></span>
+        <span>${ok ? pct(home.margin) : '–'}</span>
+        <span class="c-spd">${home?.tsm?.sold_per_day != null ? (+home.tsm.sold_per_day).toFixed(home.tsm.sold_per_day < 10 ? 1 : 0) : '–'}</span>
+        <span class="wyours" data-keep data-key="yours" id="yours-${w.id}"></span>
+        <button class="x chev" aria-expanded="${open}" aria-label="Details for ${esc(w.name)}" title="${open ? 'Close' : 'Open the chart and order book'}" onclick="toggleWatchRow(${w.id})">▸</button>
+        <button class="x" title="Stop watching" onclick="unwatch(${w.id})">✕</button>
+      </div>
+      <div class="wbody" ${open ? '' : 'hidden'}>
+      <div style="margin-bottom:8px">${itemLink(w.id, w.name)} <button title="Fill the My trades form with this item and its current prices" style="font-size:12px;padding:1px 8px;margin-left:6px" onclick='logTradeFor(${w.id}, ${JSON.stringify(w.name).replace(/'/g, "&#39;")})'>＋ Log a trade</button></div>
+      ${head}
+      <div data-keep data-key="chart" id="chart-${w.id}"></div>
+      ${w.book && w.book.length ? `<div class="mute" style="font-size:12px;margin-top:8px">Order book on ${c.sell} (cheapest first)${state.ownHours >= 1 ? ` · tracked over ${state.ownHours.toFixed(0)} h: ${w.flow?.sold || 0} sold, ${w.flow?.cancelled || 0} cancelled, ${w.flow?.expired || 0} expired or unclear` : ''}</div>
+        <div style="display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px">${w.book.map((b) => `<span style="border:1px solid var(--line);border-radius:6px;padding:2px 8px"><b>${money(b.price)}</b> × ${b.qty}</span>`).join('')}</div>` : ''}
+      <details data-key="book" ontoggle="if(this.open)loadBook(${w.id})"><summary><b>Full order book</b> <span class="mute">every price level on ${c.buy} and ${c.sell}, with sales per day</span></summary><div data-keep id="book-${w.id}" class="mute" style="margin:8px 0">Loading…</div></details>
+      <details data-key="hist" ontoggle="if(this.open)loadBookHistory(${w.id})"><summary><b>Order book history</b> <span class="mute">how the book changed scan by scan; logged for favourites and items in My trades</span></summary><div data-keep id="bh-${w.id}" class="mute" style="margin:8px 0">Loading…</div></details>
+      <details data-key="realms"><summary class="mute">All realms</summary><div class="tablewrap"><table>
+        <tr><th>Realm</th><th>${c.buy} low</th><th>listed</th><th>${c.sell} low</th><th>listed</th><th>Net after cut</th><th>Margin</th><th>Scanned</th></tr>
+        ${w.rows.map((r) => `<tr class="${r === home ? 'home' : ''}"><td>${r.region.toUpperCase()} ${esc(r.label)}</td><td>${money(r.buy?.minp)}</td><td>${r.buy?.qty ?? '–'}</td><td>${money(r.sell?.minp)}</td><td>${r.sell?.qty ?? '–'}</td><td class="${r.net > 0 ? 'good' : 'bad'}">${money(r.net)}</td><td>${pct(r.margin)}</td><td class="mute">${ago(r.buy?.scanned)}</td></tr>`).join('')}
+      </table></div></details></div></div>`;
+  }).join(''));
+  $('watchHead').textContent = state.watch.length ? `${state.watch.length} watched: ${state.watch.map((w) => w.name).join(', ')}` : 'none yet: click an item in the scanner or search for one';
+  fillYours();
+  // the trade groups show the favourite and watched markers: redraw them when either set changes (and once both have loaded)
+  const wk = state.watch.map((w) => w.id).sort().join() + '|' + [...(c.favorites || [])].sort().join();
+  if (tradeData && wk !== watchKeySeen) { watchKeySeen = wk; renderTrades(); }
+  for (const w of state.watch) { drawSpark(w.id).catch(() => {}); if (watchOpen.has(w.id)) drawChart(w.id).catch(() => {}); }
+}
+// ---------- drag a watched row to rearrange; the order is saved in config.json. A press without movement opens the row. ----------
+let watchDrag = null;
+const watchItems = () => [...$('watch').querySelectorAll(':scope > .witem')];
+function saveWatchOrder() {
+  const ids = watchItems().map((el) => +el.dataset.wid);
+  if (ids.join() === state.watch.map((w) => w.id).join()) return;
+  state.watch.sort((a, b) => ids.indexOf(a.id) - ids.indexOf(b.id));
+  $('watchHead').textContent = `${state.watch.length} watched: ${state.watch.map((w) => w.name).join(', ')}`;
+  post({ orderWatch: ids }).catch(() => {});
+}
+$('watch').addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('#watch > .witem > .wrow');
+  if (!row || e.button > 0 || e.target.closest('a, button:not(.grip)')) return;
+  watchDrag = { card: row.parentElement, x: e.clientX, y: e.clientY, on: false, id: e.pointerId, grip: !!e.target.closest('.grip') };
+  row.setPointerCapture(e.pointerId);
+  e.preventDefault();
+});
+$('watch').addEventListener('pointermove', (e) => {
+  const d = watchDrag; if (!d || e.pointerId !== d.id) return;
+  if (!d.on) { // a small movement first, so a plain click only opens the row
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    d.on = true; d.card.classList.add('dragging'); $('watch').classList.add('sorting');
+  }
+  const over = document.elementFromPoint(e.clientX, e.clientY)?.closest('#watch > .witem');
+  if (over && over !== d.card) {
+    const r = over.getBoundingClientRect(), past = e.clientY > r.top + r.height / 2; // pointer is in the lower half of the row under it
+    const before = !!(d.card.compareDocumentPosition(over) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (before && past) over.after(d.card); else if (!before && !past) over.before(d.card);
+  }
+  // scroll the page when the pointer nears the top or bottom edge
+  if (e.clientY < 60) scrollBy(0, -18); else if (e.clientY > innerHeight - 60) scrollBy(0, 18);
+});
+function endWatchDrag(e) {
+  const d = watchDrag; if (!d || e.pointerId !== d.id) return;
+  watchDrag = null;
+  d.card.classList.remove('dragging'); $('watch').classList.remove('sorting');
+  if (d.on) saveWatchOrder();
+  else if (e.type === 'pointerup' && !d.grip) toggleWatchRow(+d.card.dataset.wid);
+}
+$('watch').addEventListener('pointerup', endWatchDrag);
+$('watch').addEventListener('pointercancel', endWatchDrag);
+$('watch').addEventListener('keydown', (e) => { // keyboard: arrow keys on the grip move the row one place
+  if (!e.target.classList?.contains('grip')) return;
+  const card = e.target.closest('.witem'), back = e.key === 'ArrowLeft' || e.key === 'ArrowUp', fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
+  if (!back && !fwd) return;
+  e.preventDefault();
+  if (back && card.previousElementSibling?.classList.contains('witem')) card.previousElementSibling.before(card);
+  else if (fwd && card.nextElementSibling) card.nextElementSibling.after(card);
+  e.target.focus(); saveWatchOrder();
+});
+// remember whether the watched-items container was left open or closed
+if (localStorage.getItem('watchBoxClosed') === '1') $('watchBox').open = false;
+$('watchBox').addEventListener('toggle', () => localStorage.setItem('watchBoxClosed', $('watchBox').open ? '0' : '1'));
+
+async function drawChart(id, target, big) {
+  const c = state.cfg;
+  const h = await watchHist(id);
+  const el = target || $('chart-' + id);
+  if (!el || h.error || !h.buy.length || !h.sell.length) return;
+  const sell = h.sell.map((p) => ({ ts: p.ts, v: p.minp })), // prices as listed in game; the cut is only taken off in the hover read-out
+     buy = h.buy.map((p) => ({ ts: p.ts, v: p.minp }));
+  const all = [...sell, ...buy], W = big ? 1600 : 1100, H = big ? 640 : 200, L = 62, R = 10, T = 12, B = 22;
+  const t0 = Math.min(...all.map((p) => p.ts)), t1 = Math.max(...all.map((p) => p.ts));
+  const vs = all.map((p) => p.v).sort((a, b) => a - b);
+  // my own live positions in this item: what I paid and where my auctions sit (after the cut, like the sell line)
+  const mine = (tradeData?.trades || []).filter((t) => t.item_id === id && (t.status === 'listed' || t.status === 'holding'));
+  const listed = mine.filter((t) => t.status === 'listed' && t.list_price), paidRows = mine.filter((t) => t.buy_price);
+  const levels = [...new Map(listed.map((t) => [t.list_price, listed.filter((x) => x.list_price === t.list_price).length])).entries()].sort((a, b) => a[0] - b[0]);
+  const paid = paidRows.length ? paidRows.reduce((a, t) => a + t.buy_price, 0) / paidRows.length : null;
+  // my completed sales of this item: one dot per price and hour, at the time the row was marked sold
+  const salesBy = new Map();
+  for (const t of (tradeData?.trades || [])) if (t.item_id === id && t.status === 'sold' && t.closed && t.list_price) {
+    const k = Math.round(t.closed / 3600e3) + ':' + t.list_price, g = salesBy.get(k) || salesBy.set(k, { ts: 0, price: t.list_price, n: 0, buy: 0 }).get(k);
+    g.n += t.qty || 1; g.ts = Math.max(g.ts, t.closed / 1000); g.buy += (t.buy_price || 0) * (t.qty || 1);
+  }
+  const sales = [...salesBy.values()];
+  const posTop = Math.max(0, ...levels.map(([p]) => p), paid || 0, ...sales.map((x) => x.price));
+  const v1 = Math.max(big ? vs.at(-1) * 1.05 : vs[Math.floor(vs.length * 0.98)] * 1.1, posTop * 1.08), v0 = 0; // small view clips rare spikes, the expanded one shows them; my positions always in view
+  const x = (t) => L + (t - t0) / (t1 - t0 || 1) * (W - L - R), y = (v) => T + (1 - Math.min(v, v1) / v1) * (H - T - B);
+  const line = (a, col) => `<polyline fill="none" stroke="${col}" stroke-width="2" points="${a.map((p) => x(p.ts).toFixed(1) + ',' + y(p.v).toFixed(1)).join(' ')}"/>`;
+  const grid = (big ? [0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875, 1] : [0, 0.5, 1]).map((f) => `<line x1="${L}" x2="${W - R}" y1="${y(v1 * f)}" y2="${y(v1 * f)}" stroke="var(--line)"/><text x="${L - 6}" y="${y(v1 * f) + 4}" text-anchor="end">${money(v1 * f)}</text>`).join('');
+  const days = []; for (let d = Math.ceil(t0 / 86400) * 86400; d < t1; d += 86400) days.push(`<text x="${x(d)}" y="${H - 5}" text-anchor="middle">${new Date(d * 1000).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}</text>`);
+  // dashed lines in the text colour; the label on each line says what it is, so identity never rests on colour
+  const mark = (v, text, above, tip) => `<g><title>${esc(tip)}</title><line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--ink)" stroke-width="1.5" stroke-dasharray="6 4"/>
+    <text x="${L + 8}" y="${y(v) + (above ? -5 : 13)}" text-anchor="start" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px">${esc(text)}</text></g>`;
+  let pos = '';
+  if (levels.length) {
+    const lo = levels[0][0], hi = levels.at(-1)[0], n = listed.length;
+    const tip = levels.map(([p, k]) => `${k} listed at ${coin(p)} (${coin(Math.round(p * (1 - h.cut)))} after the cut)`).join('; ');
+    pos += levels.slice(1).map(([p]) => `<line x1="${L}" x2="${W - R}" y1="${y(p)}" y2="${y(p)}" stroke="var(--ink)" stroke-width="1" stroke-dasharray="2 5" opacity=".6"/>`).join('');
+    pos += mark(hi, `Your ${n} listed: ${levels.length > 1 ? coin(Math.round(lo)) + ' – ' : ''}${coin(Math.round(hi))}`, true, tip);
+  }
+  if (paid != null) pos += mark(paid, `You paid ${coin(Math.round(paid))}${paidRows.length > 1 ? ' on average' : ''}${mine.length - listed.length ? ` · ${mine.length - listed.length} not listed yet` : ''}`, false, `${paidRows.length} held or listed, bought at ${coin(Math.round(paid))} on average`);
+  const inView = sales.filter((x) => x.ts >= t0 && x.ts <= t1 + 3600);
+  const saleDots = inView.map((sl) => {
+    const cx = Math.min(W - R - 6, x(Math.min(sl.ts, t1))), cy = y(sl.price), each = Math.round(sl.price * (1 - h.cut) - sl.buy / sl.n);
+    return `<g><title>${sl.n} sold at ${coin(sl.price)}, marked sold ${new Date(sl.ts * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}: ${coin(each)} profit each after the cut</title><circle cx="${cx}" cy="${cy}" r="${big ? 7 : 5.5}" fill="var(--good)" stroke="var(--card)" stroke-width="2"/>${sl.n > 1 ? `<text x="${cx}" y="${cy - 9}" text-anchor="middle" style="fill:var(--ink);font-weight:600;paint-order:stroke;stroke:var(--card);stroke-width:4px">×${sl.n}</text>` : ''}</g>`; }).join('');
+  const html = `<div class="mute" style="font-size:12px">Last 7 days, hourly lowest price: <b style="color:var(--buy)">— cost on ${c.buy}</b> &nbsp; <b style="color:var(--sell)">— lowest on ${c.sell}</b>, both as listed in game. Profit is the gap less the ${Math.round(h.cut * 100)}% cut; hover for the figure.${inView.length ? ` <b style="color:var(--ink)"><span style="color:var(--good)">●</span> your sales</b> (${inView.reduce((a, x) => a + x.n, 0)} sold, placed at the time you marked them).` : ''}${big ? '' : ` <button onclick="expandChart(${id})" title="Open this graph large" style="padding:1px 8px;margin-left:6px">⤢ Expand</button>`}${pos ? ' <b style="color:var(--ink)">- - your position</b>: your listing price and what you paid. You are the cheapest when the orange line is at or above your listing.' : ''}</div>
+    <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="7 day price history">${grid}${days.join('')}${line(buy, 'var(--buy)')}${line(sell, 'var(--sell)')}${pos}${saleDots}<line class="cross" y1="${T}" y2="${H - B}" stroke="var(--mute)" visibility="hidden"/></svg><div class="tip" hidden></div>`;
+  if (el.drawn === html && el.firstChild) return; // the same graph: leave it alone, someone may be reading it
+  el.innerHTML = html; el.drawn = html;
+  // hover read-out: both prices and the gap at that hour
+  el.classList.add('chart'); el.style.margin = '0';
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cross = el.querySelector('.cross');
+  const near = (a, t) => a.reduce((b, p) => (Math.abs(p.ts - t) < Math.abs(b.ts - t) ? p : b), a[0]);
+  svg.onmouseleave = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); };
+  svg.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * W;
+    if (px < L || px > W - R) return svg.onmouseleave();
+    const t = t0 + (px - L) / (W - L - R) * (t1 - t0), s = near(sell, t), b = near(buy, t);
+    cross.setAttribute('x1', x(s.ts)); cross.setAttribute('x2', x(s.ts)); cross.setAttribute('visibility', 'visible');
+    tip.innerHTML = `<b>${new Date(s.ts * 1000).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</b><div><i style="background:var(--sell)"></i>lowest on ${c.sell}: <b>${coin(Math.round(s.v))}</b></div><div><i style="background:var(--buy)"></i>cost on ${c.buy}: <b>${coin(Math.round(b.v))}</b></div><div>profit per unit after the ${Math.round(h.cut * 100)}% cut: <b>${coin(Math.round(s.v * (1 - h.cut) - b.v))}</b></div>`;
+    tip.hidden = false;
+    const box = el.getBoundingClientRect(), left = x(s.ts) / W * r.width + (r.left - box.left); // an svg has no offsetLeft
+    tip.style.left = (left > r.width * 0.7 ? left - tip.offsetWidth - 12 : left + 12) + 'px'; tip.style.top = (r.top - box.top + 8) + 'px';
+  };
+}
+// The same graph, large, in a window over the page. Esc, the Close button or a click outside closes it.
+function expandChart(id) {
+  const w = state.watch.find((x) => x.id === id), dlg = $('chartDlg');
+  $('chartDlgTitle').textContent = w ? w.name : '';
+  $('chartDlgBody').innerHTML = '<span class="mute">Loading…</span>'; $('chartDlgBody').drawn = null;
+  dlg.showModal();
+  drawChart(id, $('chartDlgBody'), true).catch(() => {});
+}
+
+// Order book history of one item: lowest price and stock per hourly scan on both houses, and what changed between scans.
+async function loadBookHistory(id) {
+  const el = $('bh-' + id);
+  const r = await (await fetch('/api/bookhistory?id=' + id)).json();
+  if (r.error) { el.innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
+  if (!r.logged) { el.innerHTML = 'This item is not being logged. Star it, or add it to My trades, and its order book is kept from the next scan on.'; return; }
+  const hrs = (ts) => new Date(ts * 1000).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  const mine = new Map(r.houses.map((h) => [h.faction, new Set((tradeData?.trades || []).filter((t) => t.item_id === id && t.sell_house === h.faction && t.list_price).map((t) => t.list_price))]));
+  const sgnN = (d) => (d > 0 ? '+' : '') + d;
+  // one timeline for both houses: scans of the two houses land seconds apart, so line them up by the hour
+  const keys = [...new Set(r.houses.flatMap((h) => h.scans.map((s) => Math.round(s.scan / 3600))))].sort((a, b) => a - b);
+  const col = (f) => f === r.sell ? 'var(--c-sell)' : 'var(--c-buy)';
+  const series = (get) => r.houses.map((h) => { const m = new Map(h.scans.map((s) => [Math.round(s.scan / 3600), get(s)])); return { name: h.faction, color: col(h.faction), vals: keys.map((k) => m.get(k) ?? null) }; });
+  const log = r.houses.flatMap((h) => h.scans.map((s, i) => ({ ...s, faction: h.faction, prev: h.scans[i - 1] || null }))).sort((a, b) => b.scan - a.scan || (a.faction === r.sell ? -1 : 1));
+  const total = r.houses.reduce((a, h) => a + h.scans.length, 0);
+  el.innerHTML = `<div style="color:var(--ink)">${r.houses.map((h) => h.scans.length ? `<b>${h.faction}</b>: ${h.scans.length} scan${h.scans.length === 1 ? '' : 's'} logged since ${hrs(h.scans[0].scan)}` : `<b>${h.faction}</b>: nothing logged yet`).join(' · ')}. One snapshot an hour; Blizzard's feed misses some auctions.</div>
+    ${keys.length >= 2 ? `<div class="tiles" style="margin-top:8px"><div class="chart" id="bhP-${id}"></div><div class="chart" id="bhU-${id}"></div></div>` : '<div style="margin-top:6px">The graphs and the change log start once there are two scans to compare: after the next hourly scan.</div>'}
+    <div class="tablewrap" style="margin-top:8px;max-height:420px;overflow-y:auto"><table>
+      <tr><th style="text-align:left">Scan</th><th style="text-align:left">House</th><th>Lowest price</th><th>Units listed</th><th>Auctions</th><th>Prices</th><th style="text-align:left">What changed since the scan before</th></tr>
+      ${log.slice(0, 120).map((s) => { const dl = s.prev && s.low != null && s.prev.low != null ? s.low - s.prev.low : null, du = s.prev ? s.units - s.prev.units : null, my = mine.get(s.faction);
+        return `<tr><td style="text-align:left" class="mute">${hrs(s.scan)}</td><td style="text-align:left">${s.faction}</td>
+          <td>${s.low == null ? '<span class="mute">empty</span>' : coin(s.low)}${dl ? ` <span class="${dl > 0 ? 'good' : 'bad'}" style="font-size:12px">${dl > 0 ? '▲' : '▼'} ${coin(Math.abs(dl))}</span>` : ''}</td>
+          <td>${s.units}${du ? ` <span class="mute" style="font-size:12px">${sgnN(du)}</span>` : ''}</td><td>${s.auctions}</td><td>${s.nLevels}</td>
+          <td style="text-align:left;white-space:normal;font-size:12px">${!s.prev ? '<span class="mute">first logged scan</span>' : !s.changes.length ? '<span class="mute">no change</span>' : s.changes.map((c) => `<span style="white-space:nowrap" class="${my?.has(c.price) ? 'warn' : ''}">${c.d > 0 ? '+' : '−'}${Math.abs(c.d)} at ${coin(c.price)}${c.now === 0 ? ' (gone)' : ''}${my?.has(c.price) ? ' <b>your price</b>' : ''}</span>`).join(' · ') + (s.added + s.removed ? ` <span class="mute">· in all +${s.added} / −${s.removed}</span>` : '')}</td></tr>`; }).join('')}
+    </table></div>
+    ${total > 120 ? '<div style="font-size:12px">Showing the latest 120 scans.</div>' : ''}`;
+  if (keys.length >= 2) {
+    const labels = keys.map((k) => new Date(k * 3600e3).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' }));
+    lineChart('bhP-' + id, 'Lowest price at each scan', labels, series((s) => s.low), (v) => coin(Math.round(v)));
+    lineChart('bhU-' + id, 'Units listed at each scan', labels, series((s) => s.units), (v) => String(Math.round(v)));
+  }
+}
+
+// Full depth of one item on the buy and sell house, side by side.
+async function loadBook(id) {
+  const el = $('book-' + id);
+  const r = await (await fetch('/api/book?id=' + id)).json();
+  if (r.error) { el.innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; }
+  const [B, S] = r.houses, buyLow = B.levels[0]?.price, sellLow = S.levels[0]?.price;
+  if (!B.scan && !S.scan) { el.textContent = 'No order book stored yet. It needs the Blizzard feed (box at the bottom of the page) and one scan.'; return; }
+  const side = (h, isBuy) => {
+    const units = h.levels.reduce((a, l) => a + l.qty, 0), aucs = h.levels.reduce((a, l) => a + l.n, 0), max = Math.max(1, ...h.levels.map((l) => l.qty));
+    const f = h.flow;
+    let cu = 0, cc = 0;
+    const rows = h.levels.slice(0, 150).map((l) => {
+      cu += l.qty; cc += l.qty * l.price;
+      const net = isBuy ? (sellLow ? sellLow * (1 - r.cut) - l.price : null) : (buyLow ? l.price * (1 - r.cut) - buyLow : null);
+      const w = Math.round(l.qty / max * 100);
+      return `<tr><td><b>${money(l.price)}</b></td><td style="background:linear-gradient(to left, color-mix(in srgb, var(--${isBuy ? 'buy' : 'sell'}) 30%, transparent) ${w}%, transparent ${w}%)">${l.qty}</td><td>${l.n}</td><td>${cu}</td><td>${money(cc)}</td>
+        <td class="${net > 0 ? 'good' : 'bad'}">${money(net)}</td><td>${l.ending || '–'}</td><td class="mute">${ago(l.oldest)}</td></tr>`;
+    }).join('');
+    return `<div style="flex:1 1 520px;min-width:0"><div style="color:var(--ink)"><b style="color:var(--${isBuy ? 'buy' : 'sell'})">${h.faction}</b>: ${units} units in ${aucs} auctions at ${h.levels.length} prices · scanned ${ago(h.scan)}</div>
+      <div style="font-size:12px;margin:2px 0 6px">${h.trackedHours >= 1 ? `Sales tracked for ${h.trackedHours.toFixed(0)} h: <b style="color:var(--ink)">${f?.soldDay != null ? f.soldDay.toFixed(1) : '0.0'} sold per day</b> (${f?.sold || 0} sold${f?.avgSold ? ' at about ' + money(f.avgSold) : ''}, ${f?.cancelled || 0} cancelled, ${f?.expired || 0} expired or unclear, ${f?.added || 0} newly listed)` : 'Sales per day appear after two scans about an hour apart.'}${h.variants ? ` · ${h.variants} random-suffix variants not shown` : ''}</div>
+      <div class="tablewrap" style="max-height:420px;overflow-y:auto"><table><tr><th>Price</th><th>Units</th><th>Auctions</th><th>Total units</th><th>Total cost</th><th title="After the ${Math.round(r.cut * 100)}% cut">${isBuy ? 'Net if sold at ' + S.faction + ' low' : 'Net if bought at ' + B.faction + ' low'}</th><th title="Units with under 2 hours left">Ending soon</th><th title="When the tracker first saw the oldest auction at this price">First seen</th></tr>${rows || '<tr><td colspan="8">Nothing listed.</td></tr>'}</table></div>
+      ${h.levels.length > 150 ? '<div style="font-size:12px">Showing the 150 cheapest prices.</div>' : ''}</div>`;
+  };
+  let pu = 0, pc = 0, pn = 0;
+  if (sellLow) for (const l of B.levels) { const net = sellLow * (1 - r.cut) - l.price; if (net <= 0) break; pu += l.qty; pc += l.qty * l.price; pn += l.qty * net; }
+  morph(el, `<div style="color:var(--ink);margin-bottom:8px">${pu ? `<b>${pu} units</b> on ${B.faction} are priced below the ${S.faction} low after the cut: buying them all costs ${money(pc)} and would net <b class="good">${money(pn)}</b> if every one sold at the current ${S.faction} low.` : `No ${B.faction} listing is profitable against the current ${S.faction} low.`}</div>
+    <div data-keep data-key="calc" id="calc-${id}" style="border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:12px;color:var(--ink)"></div>
+    <div style="display:flex;gap:24px;flex-wrap:wrap">${side(B, true)}${side(S, false)}</div>`);
+  bookCache.set(id, r);
+  renderCalc(id);
+}
+
+// Buyout calculator: with this much gold, how deep into one house's order book can I buy, what does the lowest
+// price become, and what is the profit if I put it all back just under that new price.
+const bookCache = new Map(), calcHouse = new Map();
+function renderCalc(id, keep) {
+  const r = bookCache.get(id), el = $('calc-' + id);
+  if (!r || !el) return;
+  const prev = keep ? { g: $('calcG-' + id)?.value, h: $('calcH-' + id)?.value } : {};
+  const gold = +(prev.g ?? localStorage.getItem('calcGold') ?? 60) || 0, [B, S] = r.houses;
+  if (prev.h) calcHouse.set(id, prev.h);
+  const hName = calcHouse.get(id) ?? S.faction, H = r.houses.find((x) => x.faction === hName) || S, O = r.houses.find((x) => x !== H);
+  localStorage.setItem('calcGold', gold);
+  const budget = Math.round(gold * 10000), cut = state.cfg.cuts[H.faction] ?? 0.05, L = H.levels;
+  const steps = []; let units = 0, cost = 0;
+  for (let k = 0; k < L.length; k++) {
+    units += L[k].qty; cost += L[k].qty * L[k].price;
+    const next = L[k + 1]?.price ?? null, relist = next ? next - 1 : null;
+    steps.push({ k, through: L[k].price, units, cost, next, relist, rise: next ? next / L[0].price - 1 : null,
+      profit: relist ? Math.round(units * relist * (1 - cut) - cost) : null, even: Math.ceil(cost / units / (1 - cut)) });
+  }
+  const total = units, can = steps.filter((s) => s.cost <= budget).at(-1) || null;
+  const soldDay = H.flow?.soldDay || null, vendor = scanData?.items.find((i) => i.id === id)?.vendor ?? null;
+  const dep = vendor != null && tradeData?.depositRates ? Math.max(1, Math.round(vendor * (tradeData.depositRates[H.faction]?.[24] ?? 0.6))) : null;
+  let head;
+  if (!L.length) head = `Nothing is listed on ${H.faction} in the last scan.`;
+  else if (!can) head = `<b>${coin(budget)}</b> does not clear even the cheapest price on ${H.faction}: that takes ${coin(steps[0].cost)} for ${steps[0].units} units at ${coin(L[0].price)}. You could buy ${Math.floor(budget / L[0].price)} of them, which does not move the price.`;
+  else {
+    const bestStep = steps.filter((x) => x.cost <= budget && x.profit != null).sort((a, b) => b.profit - a.profit)[0] || null;
+    const left = budget - can.cost, nextLvl = L[can.k + 1], extra = nextLvl ? Math.min(nextLvl.qty, Math.floor(left / nextLvl.price)) : 0;
+    head = `With <b>${coin(budget)}</b> on ${H.faction} you can buy <b>${can.units} units</b> (${Math.round(can.units / total * 100)}% of the ${total} in the feed), clearing the ${can.k + 1} cheapest price${can.k ? 's' : ''} for <b>${coin(can.cost)}</b>, ${coin(Math.round(can.cost / can.units))} each on average.<br>` +
+      (can.next ? `The lowest price goes from <b>${coin(L[0].price)}</b> to <b>${coin(can.next)}</b> (<b>${can.rise >= 0.995 ? '×' + (can.rise + 1).toFixed(1) : '+' + Math.round(can.rise * 100) + '%'}</b>). Relisting everything at ${coin(can.relist)}, just under the next seller, makes <b class="${can.profit > 0 ? 'good' : 'bad'}">${coin(can.profit)}</b> after the ${Math.round(cut * 100)}% cut if all of it resells (${Math.round(can.profit / can.cost * 100)}% on the gold spent). You break even at ${coin(can.even)} each.`
+        : `That is the whole book shown: nothing would be left, so you set the price. You break even at <b>${coin(can.even)}</b> each after the ${Math.round(cut * 100)}% cut${H.flow?.avgSold ? `; it has been selling at about ${coin(H.flow.avgSold)}` : ''}.`) +
+      (bestStep && bestStep.k !== can.k && bestStep.profit > 0 ? `<br><b>Better stopping point:</b> clear only up to ${coin(bestStep.through)} (${bestStep.units} units for ${coin(bestStep.cost)}) and relist at ${coin(bestStep.relist)}: <b class="good">${coin(bestStep.profit)}</b> profit, ${Math.round(bestStep.profit / bestStep.cost * 100)}% on the gold spent. Spending more of your gold only buys units close to the relist price.` : bestStep && bestStep.profit <= 0 && can.profit <= 0 ? `<br><b class="warn">No buyout within this gold is profitable on this book.</b>` : '') +
+      `<br><span class="mute">${coin(left)} left over${extra ? `, enough for ${extra} more at ${coin(nextLvl.price)} without moving the price` : ''}.${soldDay ? ` At about ${soldDay.toFixed(1)} sold a day here, ${can.units} units is ${(can.units / soldDay).toFixed(1)} days of sales.` : ''}${dep != null ? ` Deposits to relist for 24 h: ${coin(dep * can.units)}.` : ''}${O?.levels[0] ? ` ${O.faction} has ${O.levels.reduce((a, l) => a + l.qty, 0)} listed from ${coin(O.levels[0].price)}${can.relist && O.levels[0].price < can.relist * (1 - cut) ? ': cheaper than your relist price after the cut, so others can restock and undercut you' : ''}.` : ''}</span>`;
+  }
+  const show = steps.slice(0, Math.max(8, (can?.k ?? 0) + 4));
+  const bestInBudget = steps.filter((x) => x.cost <= budget && x.profit > 0).sort((a, b) => b.profit - a.profit)[0]?.k ?? null;
+  morph(el, `<div class="bar" style="margin:0 0 8px;align-items:flex-end">
+      <b>Buyout calculator</b>
+      <label>Gold to spend <input id="calcG-${id}" type="number" min="0" step="5" value="${gold}" style="width:100px" onchange="renderCalc(${id}, true)"></label>
+      <label>House <select id="calcH-${id}" onchange="renderCalc(${id}, true)">${r.houses.map((x) => `<option ${x === H ? 'selected' : ''}>${x.faction}</option>`).join('')}</select></label>
+    </div>
+    <div>${head}</div>
+    ${show.length ? `<div class="tablewrap" style="margin-top:8px"><table>
+      <tr><th style="text-align:left">Clear every listing up to</th><th>Units</th><th>Gold needed</th><th>New lowest price</th><th>Price rise</th><th>Relist at</th><th title="If every unit resells at the relist price, after the cut">Profit if all resell</th><th>Return</th><th title="Relist price at which you get your gold back after the cut">Break-even</th></tr>
+      ${show.map((s) => `<tr style="${s.cost <= budget ? '' : 'opacity:.55'}${can && s.k === can.k ? ';outline:1px solid var(--ink)' : ''}">
+        <td style="text-align:left">${coin(s.through)}${can && s.k === can.k ? ' <b>← your gold reaches here</b>' : ''}${bestInBudget != null && s.k === bestInBudget && !(can && s.k === can.k) ? ' <b class="good">← best within your gold</b>' : ''}</td><td>${s.units}</td><td>${coin(s.cost)}</td>
+        <td>${s.next ? coin(s.next) : '<span class="mute">book empty</span>'}</td><td>${s.rise == null ? '–' : s.rise >= 0.995 ? '×' + (s.rise + 1).toFixed(1) : '+' + Math.round(s.rise * 100) + '%'}</td>
+        <td>${s.relist ? coin(s.relist) : '–'}</td><td class="${s.profit > 0 ? 'good' : s.profit < 0 ? 'bad' : ''}">${s.profit == null ? '–' : coin(s.profit)}</td>
+        <td>${s.profit == null ? '–' : Math.round(s.profit / s.cost * 100) + '%'}</td><td>${coin(s.even)}</td></tr>`).join('')}
+    </table></div>
+    <div class="mute" style="font-size:12px;margin-top:4px">Each line is one more price level bought out. Faded lines cost more than you entered. Blizzard's feed misses some auctions, so check the book in game before buying: there can be listings between these prices.</div>` : ''}`);
+}
+
+const TABS = [
+  ['persistent', 'Persistent', 'Profitable now and on most days of the window. The lists to act on.'],
+  ['momentary', 'Momentary', 'Profitable now, but usually not: likely a spike or a mispriced listing.'],
+  ['usual', 'Usually profitable', 'Profitable on most days, but not at this scan. Worth watching.'],
+  ['thin', 'Too little history', 'Profitable now, under 3 days of data on both houses.'],
+];
+const COLS = [
+  ['fav', '★'], ['name', 'Item'], ['flip', 'Flip index'], ['buyMin', 'Buy low'], ['buyQty', 'Listed'], ['sellMin', 'Sell low'], ['sellN', 'Sell listings'],
+  ['net', 'Net now'], ['margin', 'Margin now'], ['vendor', 'Vendor pays'], ['dep24', 'Deposit 24h'], ['medNet', 'Median net'], ['medMargin', 'Median margin'], ['good', 'Days profitable'],
+  ['hGood', 'Hourly scans'], ['bSoldDay', 'Sold/day buy house'], ['oSoldDay', 'Sold/day sell house'], ['spd', 'Sold/day region'], ['avgSale', 'Avg sale'],
+];
+let scanSeq = 0, scanStale = false;
+async function runScan(quiet) { // quiet: in the background, with the old figures on screen until the new ones are in
+  const c = state.cfg, seq = ++scanSeq;
+  if (quiet !== true) { $('scaninfo').textContent = 'Scanning both houses…'; $('scan').innerHTML = ''; }
+  scanStale = true;
+  const r = await (await fetch(`/api/scan?region=${c.home.region}&set=${c.home.set}&buy=${c.buy}&sell=${c.sell}&days=${$('days').value}&minMargin=${$('minMargin').value}`)).json();
+  if (seq !== scanSeq) return;
+  if (r.error) { if (quiet !== true) $('scaninfo').innerHTML = `<span class="bad">${esc(r.error)}</span>`; return; } // tried again within a minute
+  scanStale = false;
+  scanData = r;
+  if (quiet !== true || (!craftMode && !resetMode)) renderScan(); // refreshPrices looks after the other two views
+}
+async function rescan() {
+  rescanning = true; renderStatus();
+  try { await fetch('/api/rescan', { method: 'POST' }); } catch { /* shown by the next state load */ }
+  rescanning = false; liveKey = null;
+  await loadState(); renderStatus(); refreshPrices();
+}
+const listButtons = (lists) => [['', 'All items'], ...lists.map((l) => [l.key, `${l.name} (${l.items.length})`])]
+  .map(([k, n]) => `<button class="${!craftMode && !resetMode && k === list ? 'on' : ''}" onclick="craftMode=false;resetMode=false;list='${k}';tab='${k ? 'all' : 'persistent'}';renderScan()">${esc(n)}</button>`).join('') +
+  `<button class="${craftMode ? 'on' : ''}" onclick="craftMode=true;resetMode=false;renderScan()">Tailoring crafts</button>` +
+  `<button class="${resetMode ? 'on' : ''}" onclick="resetMode=true;craftMode=false;renderScan()">Buy out and relist</button>`;
+
+// ---- Buy out and relist: items whose cheap listings (or whole order book) can be bought up and put back higher ----
+let resetMode = false, resetData = null, resetKey = '', resetSort = 'profit', resetDir = -1, resetLoading = false;
+async function renderReset() {
+  $('lists').innerHTML = listButtons(scanData?.lists || []);
+  $('tabs').hidden = true; $('scanbar').hidden = true; $('craftbar').hidden = true;
+  const house = $('rHouse').value, budget = Math.round((+$('rBudget').value || 50) * 10000), minProfit = Math.round((+$('rMinProfit').value || 0) * 10000);
+  const key = house + ':' + budget + ':' + minProfit;
+  if (key !== resetKey || !resetData) {
+    if (resetLoading) return;
+    resetLoading = true; $('scan').innerHTML = ''; $('scaninfo').textContent = 'Reading every order book on ' + house + '…';
+    try { resetData = await (await fetch(`/api/reset?house=${house}&budget=${budget}&minProfit=${minProfit}`)).json(); resetKey = key; } finally { resetLoading = false; }
+    if (resetData.error) { $('scaninfo').innerHTML = `<span class="bad">${esc(resetData.error)}</span>`; resetData = null; return; }
+    if (!resetMode) return;
+  }
+  const d = resetData, minSpd = +$('rMinSpd').value || 0, maxDays = +$('rMaxDays').value || 0, wholeOnly = $('rWhole').checked, safe = $('rSafe').checked;
+  for (const i of d.items) i.rise = i.next ? i.next / i.low - 1 : Infinity;
+  const rows = d.items.filter((i) => i.spd >= minSpd && (!maxDays || (i.days != null && i.days <= maxDays)) && (!wholeOnly || i.whole) && (!safe || i.restock !== 'high'));
+  rows.sort((a, b) => { const x = a[resetSort], y = b[resetSort]; return (typeof x === 'string' ? x.localeCompare(y) : (x ?? -Infinity) - (y ?? -Infinity)) * resetDir; });
+  $('scaninfo').innerHTML = `<b>${rows.length}</b> of ${d.total} candidates on ${d.house} fit the filters · order books scanned ${ago(d.scanAt)}. For each item: the cheapest listings you could buy up within the budget, the price to put them back at, and the profit <b>if every unit resells at that price</b> after the ${Math.round(d.cut * 100)}% cut. That is the best case. Three things work against it: Blizzard's feed misses some auctions, so the real book can be deeper than shown; other sellers undercut you as soon as you relist${d.srcHouse ? `; and anyone can restock from ${d.srcHouse} (see the last columns)` : ''}. Start with items that clear in a day or two and have little stock on the other house.`;
+  const C = [['name', 'Item'], ['units', 'Buy'], ['levels', 'Of the book'], ['cost', 'Cost'], ['avg', 'Avg paid'], ['rise', 'Price rise'], ['relist', 'Relist at'], ['profit', 'Profit if all resell'], ['roi', 'Return'], ['spd', 'Sold/day region'], ['days', 'Days to clear'], ['ref', 'Usual price'], ['srcLow', (d.srcHouse || 'other') + ' low'], ['srcQty', (d.srcHouse || 'other') + ' listed'], ['restock', 'Restock risk'], ['deposit', 'Deposits 24h']];
+  morph($('scan'), `<tr data-key="head-reset">${C.map(([k, n]) => `<th data-k="${k}">${n}${k === resetSort ? (resetDir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr>` + (rows.slice(0, 300).map((i) => {
+    const refill = i.srcLow != null && i.srcLow < i.relist * (1 - d.cut);
+    return `<tr data-key="${i.id}"><td style="text-align:left;white-space:normal;min-width:180px">${icon(i.id)}<a href="#" title="Show on top and watch" onclick='watch(${i.id}, ${JSON.stringify(i.name).replace(/'/g, "&#39;")});return false'>${esc(i.name)}</a>${whLink(i.id)}</td>
+      <td title="Units to buy; the whole book shown by the feed holds ${i.bookUnits}">${i.units}</td>
+      <td>${i.whole ? '<b>whole book</b>' : `cheapest ${i.levels} of ${i.totalLevels} prices`}</td>
+      <td>${coin(i.cost)}</td><td title="Lowest ${coin(i.low)}, dearest bought ${coin(i.top)}">${coin(i.avg)}</td>
+      <td title="Lowest price now ${coin(i.low)}; after buying, the cheapest left is ${i.next ? coin(i.next) : 'nothing'}">${i.next ? (i.next / i.low >= 1.995 ? '×' + (i.next / i.low).toFixed(1) : '+' + Math.round((i.next / i.low - 1) * 100) + '%') : '<span class="mute">book empty</span>'}</td>
+      <td title="${i.whole ? 'Nothing would be left on the book: this is the price the item usually sells for' : i.capped ? 'The next seller is at ' + coin(i.next) + ', far above the usual price; capped at 1.5× usual' : 'Just under the next seller at ' + coin(i.next)}">${coin(i.relist)}${i.capped ? ' <span class="mute">capped</span>' : ''}</td>
+      <td><b class="good">${coin(i.profit)}</b></td><td>${Math.round(i.roi * 100)}%</td>
+      <td title="${i.soldDay != null ? 'This app tracked about ' + i.soldDay.toFixed(1) + ' a day on ' + d.house + ' (an undercount)' : 'Region-wide figure from Umbral Market'}">${i.spd.toFixed(1)}</td>
+      <td class="${i.days == null ? '' : i.days <= 1 ? 'good' : i.days > 3 ? 'bad' : ''}">${i.days == null ? '–' : i.days < 0.1 ? '<0.1' : i.days.toFixed(1)}</td>
+      <td>${coin(i.ref)}</td>
+      <td class="${refill ? 'bad' : ''}" title="${refill ? 'Cheaper there than your relist price after the cut: easy to restock and undercut you' : ''}">${coin(i.srcLow)}</td><td>${i.srcQty ?? '–'}</td><td class="${i.restock === 'high' ? 'bad' : i.restock === 'some' ? 'warn' : 'good'}" title="How easily the item can be brought in from the other house below your relist price">${i.restock}</td>
+      <td title="Paid when you relist everything for 24 hours; returned on a sale, lost on expiry">${coin(i.deposit)}</td></tr>`; }).join('') || `<tr><td colspan="${C.length}" class="mute">Nothing fits. Raise the budget or loosen the filters.</td></tr>`));
+  document.querySelectorAll('#scan th[data-k]').forEach((th) => th.onclick = () => { const k = th.dataset.k; if (k === resetSort) resetDir = -resetDir; else { resetSort = k; resetDir = k === 'name' || k === 'days' ? 1 : -1; } renderReset(); });
+}
+['rHouse', 'rBudget', 'rMinProfit', 'rMinSpd', 'rMaxDays', 'rWhole', 'rSafe'].forEach((id) => $(id).addEventListener('change', () => { if (resetMode) renderReset(); }));
+
+// ---- Tailoring crafts: what each recipe costs to make and what the product sells for ----
+let craftMode = false, craftData = null, craftSort = 'profit', craftDir = -1, craftLoading = false;
+const skillColor = (r, s) => s < r.yellow ? ['#e8853a', 'orange: always a skill-up'] : s < (r.yellow + r.grey) / 2 ? ['#d9b417', 'yellow: likely skill-up'] : s < r.grey ? ['#3fa34d', 'green: rare skill-up'] : ['#8a8a8a', 'grey: no skill-up'];
+async function renderCrafts() {
+  $('lists').innerHTML = listButtons(scanData?.lists || []);
+  $('tabs').hidden = true; $('scanbar').hidden = true; $('craftbar').hidden = false;
+  if (!craftData) {
+    $('scan').innerHTML = ''; $('scaninfo').textContent = 'Loading recipes, material prices and product prices…';
+    if (craftLoading) return;
+    craftLoading = true;
+    try { craftData = await (await fetch('/api/crafts?profession=tailoring')).json(); } finally { craftLoading = false; }
+    if (craftData.error) { $('scaninfo').innerHTML = `<span class="bad">${esc(craftData.error)}</span>`; craftData = null; return; }
+    $('skill').value = craftData.skill;
+    if (!craftMode) return;
+  }
+  const d = craftData, s = +$('skill').value;
+  $('skillv').textContent = s;
+  const all = d.recipes.filter((r) => r.skill <= s);
+  const rows = all.filter((r) => (!$('cProfit').checked || r.profit > 0) && (!$('cUps').checked || s < r.grey) && (!$('cEst').checked || (!r.costEst && r.best && !r.best.est)))
+    .sort((a, b) => craftSort === 'name' ? craftDir * a.name.localeCompare(b.name) : craftDir * ((a[craftSort] ?? -1e18) - (b[craftSort] ?? -1e18)));
+  $('scaninfo').textContent = `${rows.length} of ${all.length} recipes you can make at skill ${s} (${d.recipes.length} tailoring recipes in total). Materials are priced at the cheapest of a vendor, your ${d.mine.join(' and ')} auction houses, or tailoring them yourself; products at the lowest listing, after each house's cut. "est." marks a price that had to be estimated.`;
+  const cols = [['name', 'Recipe'], ['skill', 'Skill'], [null, 'Materials for one craft'], ['cost', 'Cost per item'], ...d.mine.map((f) => [null, `Sells on ${f} (after cut)`]), [null, `${d.other[0]} low`], ['profit', 'Profit per item'], ['margin', 'Margin'], ['spd', 'Sold/day'], [null, 'Recipe from']];
+  const est = '<span class="warn" title="estimated"> est.</span>';
+  morph($('scan'), `<tr data-key="head-craft">${cols.map(([k, n]) => `<th ${k ? `data-c="${k}" style="cursor:pointer"` : ''}>${n}${k === craftSort ? (craftDir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}</tr>` +
+    rows.slice(0, 300).map((r) => {
+      const [col, tip] = skillColor(r, s);
+      const sold = d.mine.map((f) => r.soldDay[f] == null ? null : `${f} ${r.soldDay[f].toFixed(1)}`).filter(Boolean).join(', ');
+      return `<tr data-key="${r.id ?? r.product + r.name}"><td style="text-align:left;white-space:normal;min-width:170px">${icon(r.product)}<a href="#" title="Show on top and watch" onclick='watch(${r.product}, ${JSON.stringify(r.name).replace(/'/g, "&#39;")});return false'>${esc(r.name)}</a>${r.qty > 1 ? ` ×${r.qty}` : ''} <a class="mute" style="text-decoration:none" href="https://umbralmarket.com/forever/item/${r.product}" target="_blank" rel="noopener">↗</a></td>
+        <td title="${tip}"><span style="color:${col}">●</span> ${r.skill}</td>
+        <td style="text-align:left;white-space:normal;min-width:260px;font-size:12px">${r.reagents.map((m) => `<span title="${esc(m.src || '')}">${m.qty}× ${esc(m.name)} ${m.farm ? '<span class="warn">farm it, counted as free</span>' : `<span class="mute">${money(m.unit)}</span>${m.est ? est : ''}`}</span>`).join('<br>')}</td>
+        <td>${money(r.cost)}${r.costEst && r.cost != null ? est : ''}</td>
+        ${d.mine.map((f) => `<td>${r.sale[f] ? `${money(r.sale[f].minp)} <span class="mute">→</span> <b>${money(r.sale[f].net)}</b><div class="mute" style="font-size:12px">${r.sale[f].n} listed</div>` : (r.best?.est && f === d.mine[0] ? `<span title="${esc(r.best.src)}">${money(r.best.net)}${est}</span>` : '–')}</td>`).join('')}
+        <td class="mute">${money(r.sale[d.other[0]]?.minp)}</td>
+        <td class="${r.profit > 0 ? 'good' : 'bad'}"><b>${money(r.profit)}</b>${r.best?.house ? `<div class="mute" style="font-size:12px">on ${r.best.house}</div>` : ''}</td>
+        <td>${pct(r.margin)}</td>
+        <td title="Region-wide, all houses">${r.spd.toFixed(1)}${sold ? `<div class="mute" style="font-size:12px">${sold}</div>` : ''}</td>
+        <td style="text-align:left;white-space:normal;font-size:12px">${r.taughtBy.length ? r.taughtBy.map((p) => `${esc(p.name || 'Pattern ' + p.id)} <span class="mute">${p.price ? money(p.price) + ' on ' + p.house : 'not on your houses'}</span>`).join('<br>') : '<span class="mute">trainer</span>'}</td></tr>`;
+    }).join('') || `<tr><td colspan="${cols.length}" class="mute">No recipe passes the filters.</td></tr>`);
+  document.querySelectorAll('#scan th[data-c]').forEach((th) => th.onclick = () => { const k = th.dataset.c; if (k === craftSort) craftDir = -craftDir; else { craftSort = k; craftDir = -1; } renderCrafts(); });
+}
+
+function renderScan() {
+  $('resetbar').hidden = !resetMode;
+  if (resetMode) return renderReset();
+  if (craftMode) return renderCrafts();
+  $('tabs').hidden = false; $('scanbar').hidden = false; $('craftbar').hidden = true;
+  if (!scanData) return;
+  const minNet = +$('minNet').value * 10000, minSpd = +$('minSpd').value, minSellN = +$('minSellN').value;
+  const favs = new Set(state.cfg.favorites || []);
+  scanData.items.forEach((i) => { i.fav = favs.has(i.id) ? 1 : 0; });
+  const ok = scanData.items.filter((i) => i.spd >= minSpd && i.sellN >= minSellN && (i.cls === 'usual' ? (i.medNet || 0) >= minNet : i.net >= minNet));
+  // Top row: which set of items. A custom list shows all its items, whatever the filters say.
+  const lists = scanData.lists || [], L = lists.find((l) => l.key === list);
+  if (!L) list = '';
+  const inList = L ? new Map(L.items.map((i) => [i.id, i])) : null;
+  $('lists').innerHTML = listButtons(lists);
+  const pool = L ? scanData.items.filter((i) => inList.has(i.id)) : ok;
+  if (!L && tab === 'all') tab = 'persistent';
+  // on a list, "All" shows every item of the list; the group tabs beside it apply the filters like everywhere else
+  const okIds = new Set(ok.map((i) => i.id)), fpool = L ? pool.filter((i) => okIds.has(i.id)) : pool;
+  $('tabs').innerHTML = (L ? `<button class="${tab === 'all' ? 'on' : ''}" onclick="tab='all';renderScan()">All (${pool.length})</button>` : '') +
+    TABS.map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';renderScan()">${n} (${fpool.filter((i) => i.cls === k).length})</button>`).join('') +
+    `<button class="${tab === 'fav' ? 'on' : ''}" onclick="tab='fav';renderScan()">★ Favorites (${(L ? pool : scanData.items).filter((i) => i.fav).length})</button>`;
+  const rows = (tab === 'all' ? pool : tab === 'fav' ? (L ? pool : scanData.items).filter((i) => i.fav) : fpool.filter((i) => i.cls === tab)).sort((a, b) => sortK === 'name' ? sortDir * a.name.localeCompare(b.name) : sortDir * ((a[sortK] ?? -1e18) - (b[sortK] ?? -1e18)));
+  const shown = rows.length; rows.length = Math.min(rows.length, 300);
+  // the three instant filters do nothing on a custom list or on Favorites, so grey them out there instead of looking broken
+  const noFilter = tab === 'all' || tab === 'fav';
+  for (const id of ['minNet', 'minSpd', 'minSellN']) { $(id).disabled = noFilter; $(id).parentElement.title = noFilter ? 'Not applied on this tab: it shows all of its items' : ''; $(id).parentElement.style.opacity = noFilter ? .5 : 1; }
+  const tracked = scanData.ownHours >= 1 ? `Sales on the ${scanData.sell} house tracked for ${scanData.ownHours.toFixed(0)} h.` : `Sales tracking on the ${scanData.sell} house needs two scans about an hour apart; none compared yet.`;
+  $('scaninfo').textContent = `${tab === 'all' ? (L.note || 'Every item of this list.') + ' ' : tab === 'fav' ? 'Your starred items, whatever their group and ignoring the filters. ' : TABS.find((t) => t[0] === tab)[2] + ' '}${tracked} `;
+  const fl = noFilter ? (tab === 'all' ? 'This tab shows every item of the list, so the profit, sold-per-day and listings filters are not applied here; the group tabs beside it do apply them.' : 'Favorites always show all your starred items, so the profit, sold-per-day and listings filters are not applied here.') : `Filters: at least ${coin(minNet)} profit per unit, ${minSpd} sold a day, ${minSellN} listings on ${scanData.sell}; margin of ${Math.round(scanData.minMargin * 100) || $('minMargin').value}% or more counts as profitable.`;
+  $('scaninfo').innerHTML = `<b style="color:var(--ink)">${shown} item${shown === 1 ? '' : 's'} on this tab${shown > 300 ? ', the top 300 shown' : ''}.</b> ${esc(fl)} ` + esc($('scaninfo').textContent);
+  $('scaninfo').append(`${scanData.region.toUpperCase()} ${scanData.label}, buy ${scanData.buy} → sell ${scanData.sell}, ${Math.round(scanData.cut * 100)}% cut. Daily history: ${scanData.days} days. Own hourly scans stored so far: ${scanData.hourlyScans}. Scanned ${ago(scanData.buyScanned)}.`);
+  morph($('scan'), `<tr data-key="head-scan">${COLS.map(([k, n]) => `<th data-k="${k}" title="${['buyMin', 'sellMin', 'net', 'medNet', 'vendor', 'dep24', 'avgSale'].includes(k) ? 'For ONE item' : ''}">${k === 'bSoldDay' ? 'Sold/day ' + scanData.buy : k === 'oSoldDay' ? 'Sold/day ' + scanData.sell : n}${k === sortK ? (sortDir < 0 ? ' ▾' : ' ▴') : ''}</th>`).join('')}<th></th></tr>` +
+    rows.map((i) => `<tr data-key="${i.id}"><td><button class="star ${i.fav ? 'on' : ''}" title="${i.fav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="toggleFav(${i.id})">${i.fav ? '★' : '☆'}</button></td><td>${icon(i.id)}<a href="#" title="Show on top and watch" onclick='watch(${i.id}, ${JSON.stringify(i.name).replace(/'/g, "&#39;")});return false'>${esc(i.name)}</a> <a class="mute" style="text-decoration:none" title="Open on Umbral Market" href="https://umbralmarket.com/forever/item/${i.id}" target="_blank" rel="noopener">↗</a>${whLink(i.id)}${inList && inList.get(i.id)?.note ? `<div class="mute" style="font-size:12px">${esc(inList.get(i.id).note)}${inList.get(i.id).qty && i.buyMin ? ` · about ${money(i.buyMin * inList.get(i.id).qty)} per crate on ${scanData.buy}, ${money(i.buyMin * inList.get(i.id).qty / inList.get(i.id).favor)} per Favor` : ''}</div>` : ''}${inList && inList.get(i.id)?.ah ? ahLine(inList.get(i.id)) : ''}</td><td title="${i.parts ? `Reliable ${i.parts.reliable} · Bad-day margin ${i.parts.downside} · Steady price ${i.parts.steady} · Low undercutting ${i.parts.undercut} · Liquidity ${i.parts.liquid} · Profit ${i.parts.profit}` : 'Needs a listing on both houses'}"><b class="${i.flip >= 70 ? 'good' : i.flip >= 45 ? 'warn' : 'bad'}">${i.flip ?? '–'}</b></td><td>${money(i.buyMin)}</td><td>${i.buyQty ?? '–'}</td><td>${money(i.sellMin)}</td><td>${i.sellN ?? '–'}</td>
+      <td class="${i.net > 0 ? 'good' : 'bad'}">${money(i.net)}</td><td>${pct(i.margin)}</td><td title="${i.vendor == null ? 'No vendor price known' : i.buyMin != null && i.vendor > i.buyMin ? 'A vendor pays more than the lowest price on ' + scanData.buy : 'What a vendor pays for one'}" class="${i.vendor != null && i.buyMin != null && i.vendor > i.buyMin ? 'good' : ''}">${i.vendor == null ? (scanData.vendorFill?.running ? '…' : '–') : coin(i.vendor)}</td><td title="${i.vendor == null ? (scanData.vendorFill?.running ? 'Vendor price is still being fetched' : 'No vendor price known') : `Vendor pays ${coin(i.vendor)}; a 24-hour auction on ${scanData.sell} costs ${Math.round(scanData.depRate24 * 100)}% of that. Lost if it does not sell.`}">${i.dep24 == null ? (scanData.vendorFill?.running ? '…' : '–') : coin(i.dep24)}</td><td>${money(i.medNet)}</td><td>${pct(i.medMargin)}</td>
+      <td>${i.both ? i.good + ' of ' + i.both : '–'}</td><td>${i.hBoth ? i.hGood + ' of ' + i.hBoth : '–'}</td><td title="Tracked: ${i.bSold} sold">${i.bSoldDay == null ? '–' : i.bSoldDay.toFixed(1)}</td><td title="Tracked: ${i.oSold} sold, ${i.oCancelled} cancelled, ${i.oExpired} expired or unclear">${i.oSoldDay == null ? '–' : i.oSoldDay.toFixed(1)}</td><td>${i.spd.toFixed(1)}</td><td>${money(i.avgSale)}</td><td></td></tr>`).join('') ||
+    '<tr><td colspan="15" class="mute">Nothing passes the filters.</td></tr>');
+  document.querySelectorAll('#scan th[data-k]').forEach((th) => th.onclick = () => { const k = th.dataset.k; if (k === sortK) sortDir = -sortDir; else { sortK = k; sortDir = -1; } renderScan(); });
+}
+
+async function watch(id, name) { await post({ addWatch: { id, name } }); await loadState(); $('watch').scrollIntoView({ behavior: 'smooth' }); }
+async function toggleFav(id) {
+  const f = state.cfg.favorites || []; // update at once, then save
+  state.cfg.favorites = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
+  renderScan();
+  document.querySelectorAll(`#watch .star[onclick="toggleFav(${id})"], #trades .star[data-fav="${id}"]`).forEach((b) => { const on = state.cfg.favorites.includes(id); b.classList.toggle('on', on); b.textContent = on ? '★' : '☆'; b.title = on ? 'Remove from favorites' : 'Add to favorites'; });
+  await post({ toggleFav: id });
+}
+async function unwatch(id) { await post({ removeWatch: id }); loadState(); }
+async function settingsChanged(e) {
+  if (e.target.id === 'region') fillSets();
+  const sell = $('sell').value, buy = $('buy').value;
+  if (buy === sell) { alert('Buy and sell houses must differ.'); return; }
+  if (e.target.id === 'sell' || e.target.id === 'buy') $('cut').value = Math.round(state.cfg.cuts[sell] * 100);
+  await post({ home: { region: $('region').value, set: $('set').value }, buy, sell, cuts: { ...state.cfg.cuts, [sell]: +$('cut').value / 100 } });
+  liveKey = scanData = null; // other houses: the scan below starts afresh
+  await loadState(); refreshPrices(); runScan();
+}
+['region', 'set', 'buy', 'sell', 'cut'].forEach((id) => $(id).addEventListener('change', settingsChanged));
+['minNet', 'minSpd', 'minSellN'].forEach((id) => $(id).addEventListener('input', renderScan));
+$('rescan').onclick = runScan;
+// ---- trade log copied out of the WoWF Auction Log addon: pasted anywhere on the page ----
+const ahPost = async (body) => (await fetch('/api/ahlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+document.addEventListener('paste', async (e) => {
+  const text = e.clipboardData?.getData('text') || '';
+  if (!/^\s*WFA1;/.test(text)) {
+    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = '<span class="bad">That is not a log from the addon. Press Copy log in game, then Ctrl+C.</span>'; }
+    return;
+  }
+  e.preventDefault();
+  $('logPaste').value = ''; $('logMsg').textContent = 'Adding the log to My trades…';
+  try {
+    const r = await ahPost({ text });
+    if (r.error) $('logMsg').innerHTML = `<span class="bad">${esc(r.error)}</span>`;
+    else {
+      const parts = Object.entries(r.done).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ');
+      $('logMsg').innerHTML = (!r.fresh ? (r.counted ? '<span class="good">Inventory updated.</span> No new trades in this log.' : 'Nothing new: everything in this log was already added.') : `<span class="good"><b>Added to My trades:</b> ${parts || 'no changes'}.</span> <button onclick="undoLog(${r.importId})">Undo</button>`) +
+        (r.gap ? '<div class="warn">Some earlier entries are missing. Type /wfc all in game and paste that too.</div>' : '') +
+        (r.open.length ? `<div class="warn" style="margin-top:4px">${r.open.length} need${r.open.length === 1 ? 's' : ''} a look:</div><ul style="margin:2px 0;padding-left:18px">${r.open.map((o) => `<li>${esc(o.who)}, ${new Date(o.t * 1000).toLocaleString()}: ${esc(o.note)}</li>`).join('')}</ul>` : '');
+      loadTrades();
+    }
+  } catch { $('logMsg').innerHTML = '<span class="bad">The page could not reach the server. Paste it again: nothing is added twice.</span>'; }
+  $('logMsg').scrollIntoView({ block: 'nearest' });
+});
+async function undoLog(id) {
+  const r = await ahPost({ undo: id });
+  $('logMsg').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : 'Undone. My trades is as it was before this log.';
+  loadTrades();
+}
+
+// margin and history window need a fresh scan from the server: run it shortly after the value changes, no button needed
+let scanTimer;
+['minMargin', 'days'].forEach((id) => $(id).addEventListener('input', () => { clearTimeout(scanTimer); scanTimer = setTimeout(() => { if (+$(id).value > 0) runScan(); }, 600); }));
+
+// ---- My trades: a log of what you bought, where you listed it and how it went ----
+const coin = (c) => { if (c == null) return '–'; const s = c < 0 ? '-' : ''; c = Math.abs(Math.round(c)); const g = Math.floor(c / 10000), sv = Math.floor(c % 10000 / 100), cp = c % 100; return s + (g ? g + 'g ' : '') + (g || sv ? sv + 's ' : '') + cp + 'c'; };
+// A price typed by hand, to copper: plain gold ("1.6666") or coins ("1g 66s 66c", "45s", "5.9s", "120c").
+const toCopper = (v) => {
+  if (v === '' || v == null) return null;
+  const s = String(v).trim().toLowerCase().replace(',', '.');
+  if (/[gsc]/.test(s)) {
+    let c = 0, ok = false;
+    for (const m of s.matchAll(/([\d.]+)\s*([gsc])/g)) { c += +m[1] * (m[2] === 'g' ? 10000 : m[2] === 's' ? 100 : 1); ok = true; }
+    return ok && Number.isFinite(c) ? Math.round(c) : null;
+  }
+  const n = +s;
+  return Number.isFinite(n) ? Math.round(n * 10000) : null;
+};
+// Live summary under the add form: totals for the lot, so per-item prices cannot be mistaken for totals.
+function addPreview() {
+  const n = Math.max(1, +$('tCopies').value || 1), buy = toCopper($('tBuy').value), list = toCopper($('tList').value), vend = toCopper($('tVend').value);
+  const house = $('tSellH').value, cut = tradeData?.cuts?.[house] ?? 0.05;
+  const dep = $('tDep').value !== '' ? toCopper($('tDep').value) : vend ? Math.max(1, Math.round(vend * rateFor(house, $('tHours').value))) : null;
+  const bad = [['tBuy', buy], ['tList', list], ['tVend', vend], ['tDep', $('tDep').value !== '' ? toCopper($('tDep').value) : 0]].filter(([id, v]) => $(id).value.trim() !== '' && v == null).map(([id]) => id);
+  for (const id of ['tBuy', 'tList', 'tVend', 'tDep']) $(id).style.borderColor = bad.includes(id) ? 'var(--bad)' : '';
+  if (bad.length) { $('tPreview').innerHTML = '<span class="bad">That price is not readable. Type gold (1.6666) or coins (1g 66s 66c, 45s).</span>'; return; }
+  if (buy == null && list == null) { $('tPreview').innerHTML = 'Every price is for <b>one item</b>, not the whole stack. Type gold (1.6666) or coins (1g 66s 66c, 45s).'; return; }
+  const parts = [`<b>Per item</b>: ${buy != null ? 'bought at ' + coin(buy) : ''}${buy != null && list != null ? ', ' : ''}${list != null ? 'listed at ' + coin(list) : ''}${dep != null ? ', deposit ' + coin(dep) : ''}`];
+  if (n > 1) parts.push(`<b>For all ${n}</b>: ${buy != null ? 'paid ' + coin(buy * n) : ''}${buy != null && list != null ? ', ' : ''}${list != null ? 'on sale for ' + coin(list * n) : ''}${dep != null ? ', deposits ' + coin(dep * n) : ''}`);
+  if (buy != null && list != null) {
+    const each = Math.round(list * (1 - cut) - buy);
+    parts.push(`If ${n > 1 ? 'all sell' : 'it sells'}: <b class="${each > 0 ? 'good' : 'bad'}">${coin(each * n)}</b>${n > 1 ? ` (${coin(each)} each)` : ''} after the ${Math.round(cut * 100)}% cut${buy ? `, ${Math.round(each / buy * 100)}% on cost` : ''} · break-even listing price ${coin(Math.ceil(buy / (1 - cut)))} each`);
+    if (list < buy / 20 || list > buy * 50) parts.push('<span class="warn">Listing price and buy price are very far apart: check that both are per item.</span>');
+  }
+  $('tPreview').innerHTML = parts.join(' · ');
+}
+const STATUS_LABEL = { holding: 'Holding, not listed', listed: 'Listed, checking', sold: 'Sold', expired: 'Expired', cancelled: 'Cancelled' };
+let tradeData = null, tradeItemId = null;
+async function tradePost(body) {
+  const r = await (await fetch('/api/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  if (r.error) { alert(r.error); return; }
+  tradeSeq++; tradeData = r; renderTrades(); redrawPositions();
+}
+let tradeSeq = 0;
+async function loadTrades() {
+  const seq = ++tradeSeq, r = await getJson('/api/trades');
+  if (seq !== tradeSeq) return; // something newer is already shown
+  tradeData = r; renderTrades(); redrawPositions();
+}
+// the watched-item graphs show my positions, so redraw them when the trade log changes
+function redrawPositions() { if (!state?.watch) return; fillYours(); for (const w of state.watch) if (watchOpen.has(w.id)) drawChart(w.id).catch(() => {}); }
+// ---- items bought and not on auction: what the trade log says, and where the addon last saw them ----
+let stockItems = [];
+function renderStock(d) {
+  const by = new Map(), get = (id, name) => by.get(id || name) || by.set(id || name, { id, name, rows: [], where: [], seen: 0 }).get(id || name);
+  for (const t of d.trades) if (t.status === 'holding' || ((t.status === 'expired' || t.status === 'cancelled') && !t.relisted)) get(t.item_id, t.item).rows.push(t);
+  const names = new Map(d.trades.map((t) => [t.item_id, t.item])), PLACE = ['in bags', 'in the bank', 'in the mailbox'];
+  for (const s of d.stock || []) for (const [id, n] of Object.entries(s.items)) {
+    const e = get(+id, names.get(+id));
+    n.forEach((k, i) => { if (k) { e.seen += k; e.where.push(`${esc(s.who)}: ${k} ${PLACE[i]}`); } });
+  }
+  const qty = (e) => e.rows.reduce((a, t) => a + (t.qty || 1), 0), paid = (e) => e.rows.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0);
+  stockItems = [...by.values()].sort((a, b) => (b.rows.length > 0) - (a.rows.length > 0) || paid(b) - paid(a) || a.name.localeCompare(b.name));
+  const cut = d.cuts[d.sellHouse] ?? 0.05, logged = stockItems.filter((e) => e.rows.length), counted = (d.stock || []).length > 0;
+  $('stockHead').textContent = logged.length ? `${logged.reduce((a, e) => a + qty(e), 0)} items not on auction, ${coin(logged.reduce((a, e) => a + paid(e), 0))} paid` : 'nothing bought is waiting to be listed';
+  morph($('stock'), !stockItems.length ? '' : `<tr data-key="head"><th style="text-align:left">Item</th><th>You have</th><th style="text-align:left">Where</th><th>Paid, each</th><th>Paid, total</th><th>Lowest on ${esc(d.sellHouse)} now</th><th title="At today's lowest price, after the cut, against what you paid. Deposit not counted.">Profit each at that price</th><th></th></tr>` +
+    stockItems.map((e, i) => {
+      const n = qty(e), known = e.rows.length > 0 && e.rows.every((t) => t.buy_price != null), each = known ? paid(e) / n : null, now = d.sellNow?.[e.id] ?? null, gain = each != null && now != null ? now * (1 - cut) - each : null;
+      const failed = e.rows.filter((t) => t.status !== 'holding').length;
+      const where = e.where.length ? e.where.join('<br>') : counted ? '<span class="mute">not seen yet: may be in the bank or in mail not opened since</span>' : '<span class="mute">known after your next log</span>';
+      const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `<div class="mute" style="font-size:12px">addon saw ${e.seen} of ${n}</div>` : `<div class="mute" style="font-size:12px">addon saw ${e.seen}, ${e.seen - n} more than logged</div>`;
+      return `<tr data-key="${esc(String(e.id || e.name))}"><td style="text-align:left">${e.id ? icon(e.id) : ''}${esc(e.name)}${e.id ? whLink(e.id) : ''}${failed ? `<div class="mute" style="font-size:12px">${failed} came back unsold</div>` : ''}</td>
+        <td><b>${n || e.seen}</b></td><td style="text-align:left">${where}${diff}</td><td>${n ? each == null ? 'unknown' : coin(each) : '<span class="mute">not logged as held</span>'}</td><td>${n && known ? coin(paid(e)) : ''}</td>
+        <td>${coin(now)}</td><td>${gain == null ? '' : `<b class="${gain > 0 ? 'good' : 'bad'}">${coin(gain)}</b>`}</td><td>${n ? `<button onclick="stockOpen(${i})">${failed === e.rows.length ? 'Relist' : 'Set a price'}</button>` : ''}</td></tr>`;
+    }).join(''));
+  $('stockNote').innerHTML = counted ? 'Last seen by the addon: ' + d.stock.map((s) => `${esc(s.who)} ${['bags', 'bank', 'mailbox'].map((p, i) => (s.at[i] ? `${p} ${ago(s.at[i])}` : '')).filter(Boolean).join(', ')}`).join('; ') + '. Soulbound items are not counted.'
+    : stockItems.length ? 'From your trade log. The next log you paste from the addon also shows which character has each item.' : '';
+}
+function stockOpen(i) {
+  const e = stockItems[i]; if (!e) return;
+  $('tradesBox').open = true;
+  if (e.rows.some((t) => t.status === 'holding')) { $('tHold').scrollIntoView({ behavior: 'smooth', block: 'center' }); return; }
+  setTradeTab('failed'); $('trades').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function renderTrades() {
+  const d = tradeData; if (!d) return;
+  renderStock(d);
+  const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+  let invested = 0, realized = 0, lost = 0, openNet = 0, openDep = 0, nOpen = 0, nSold = 0, scrap = 0, noVendor = 0, openList = 0, openPay = 0, resale = 0, noBack = 0;
+  const backHouses = new Set();
+  const rows = d.trades.map((t) => {
+    const cut = d.cuts[t.sell_house] ?? 0.05, q = t.qty || 1;
+    const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : null; // deposit comes back on a sale
+    let result = null;
+    if (t.status === 'sold') { result = net; realized += net || 0; nSold++; }
+    else if (t.status === 'expired' || t.status === 'cancelled') { result = -(t.deposit || 0); lost += t.deposit || 0; if (!t.relisted) invested += (t.buy_price || 0) * q; }
+    const stillMine = t.status !== 'sold' && !t.relisted; // a failed auction that was relisted lives on as its new row
+    if (stillMine) { scrap += (t.vendor || 0) * q; if (t.vendor == null) noVendor++; }
+    // Second worst case: the unsold item goes back on the house it came from at today's lowest price (vendor price if nothing is listed there).
+    const backNet = t.backPrice != null ? Math.round(t.backPrice * (1 - (d.cuts[t.backHouse] ?? 0.05))) : null;
+    const backVal = Math.max(backNet ?? 0, t.vendor || 0) * q;
+    if (stillMine) { resale += backVal; if (backNet == null) noBack++; backHouses.add(t.backHouse); }
+    if (t.status === 'sold') { /* counted above */ }
+    else if (t.status === 'expired' || t.status === 'cancelled') { /* counted above */ }
+    else { invested += (t.buy_price || 0) * q; if (t.status === 'listed') { openList += (t.list_price || 0) * q; openPay += Math.round((t.list_price || 0) * (1 - cut) * q); openNet += net || 0; openDep += t.deposit || 0; nOpen++; } }
+    const book = t.status !== 'listed' ? '' : t.onBook == null ? '<span class="mute">not tracked</span>'
+      : t.maybeSold ? `<b class="warn">Possibly sold.</b> <span class="warn">Only ${t.onBook} left at this price on the order book and you have ${t.mineAtPrice} logged (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
+      : t.maybeExpired ? `<b class="warn">Possibly expired.</b> <span class="warn">It is off the order book and its time is up (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
+      : t.notInFeed ? `<span class="mute" title="Blizzard's auction feed does not carry every auction. This one has never appeared in it at this price, so the app cannot tell whether it has sold.">not visible in Blizzard's feed (${t.onBook} of your ${t.mineAtPrice} at this price shown): can't be tracked</span>`
+      : t.onBook > 0 ? `<span class="good">${t.onBook} at this price, scanned ${ago(t.bookScan)}</span>`
+      : (t.listed_at || t.created) > t.bookScan * 1000 ? `<span class="mute">added after the last scan (${ago(t.bookScan)}); checked at the next one</span>`
+      : `<span class="warn">gone from the order book (scanned ${ago(t.bookScan)}): it sold or expired. Check your mailbox, then mark it.</span>`;
+    const html = `<tr data-key="${t.id}"><td style="text-align:left;padding-left:22px">${t.item_id ? `<a href="#" onclick='watch(${t.item_id}, ${JSON.stringify(t.item).replace(/'/g, "&#39;")});return false'>${esc(t.item)}</a>${whLink(t.item_id)}` : esc(t.item)}${q > 1 ? ' ×' + q : ''}</td>
+      <td>${t.buy_house || '–'}</td><td>${coin(t.buy_price)}</td><td>${t.sell_house || '–'}</td><td>${coin(t.list_price)}</td><td>${undercutCell(t)}</td><td>${coin(t.deposit)}</td>
+      <td title="What a vendor pays for one. Against what you paid: ${t.vendor != null && t.buy_price != null ? coin(t.vendor - t.buy_price) : 'unknown'}">${t.vendor == null ? '<span class="mute" title="The game data gives this item no vendor price: vendors will not buy it, so the deposit cannot be worked out from it either. Type the deposit the auction window shows.">vendors don\'t buy it</span>' : `${coin(t.vendor)}<div style="font-size:12px" class="${t.vendor >= (t.buy_price || 0) ? 'good' : 'bad'}">${t.buy_price != null ? coin(t.vendor - t.buy_price) + ' vs cost' : ''}</div>`}</td>
+      <td title="Lowest on ${esc(t.backHouse || '')} now: ${coin(t.backPrice)}, less that house's cut">${t.status === 'sold' ? '–' : backNet == null ? '<span class="mute">not listed there</span>' : `${coin(backNet)}<div style="font-size:12px" class="${backNet >= (t.buy_price || 0) ? 'good' : 'bad'}">${t.buy_price != null ? coin(backNet - t.buy_price) + ' vs cost' : ''}</div>`}</td>
+      <td>${net == null ? '–' : `<span class="${net > 0 ? 'good' : 'bad'}">${coin(net)}</span>`}</td>
+      <td title="The deposit is lost if this auction expires; you keep the item">${t.status === 'listed' && t.deposit ? `<span class="bad">${coin(-t.deposit)}</span>` : '–'}</td>
+      <td style="white-space:nowrap">${t.status === 'sold' ? '<b class="good">✓ Succeeded</b>' : t.status === 'expired' || t.status === 'cancelled' ? '<b class="bad">✗ Failed</b>' + (t.relisted ? ' <span class="mute">relisted</span>' : ` <button title="The item goes back up: adds a fresh held row for it, ready to list at a new price" style="padding:1px 8px" onclick="tradePost({relist:${t.id}})">↻ Relist</button>`) : t.maybeSold ? '<b class="warn">● possibly sold</b> ' : t.maybeExpired ? '<b class="warn">● possibly expired</b> ' : ''}
+        ${t.status === 'listed' || t.status === 'holding' ? `<button class="okbtn" title="It sold" onclick="tradePost({update:{id:${t.id},status:'sold'}})">✓ Sold</button> <button class="failbtn" title="It expired without selling: the deposit is lost" onclick="tradePost({update:{id:${t.id},status:'expired'}})">✗ Failed</button>` : `<button class="x" title="Undo: back to listed" onclick="tradePost({update:{id:${t.id},status:'listed'}})">undo</button>`}
+        ${t.closed ? `<div class="mute" style="font-size:12px">${new Date(t.closed).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</div>` : ''}</td>
+      <td><select onchange="tradePost({update:{id:${t.id},status:this.value}})">${d.statuses.map((s) => `<option value="${s}" ${s === t.status ? 'selected' : ''}>${STATUS_LABEL[s]}</option>`).join('')}</select></td>
+      <td>${result == null ? '–' : `<b class="${result > 0 ? 'good' : 'bad'}">${coin(result)}</b>`}</td>
+      <td style="text-align:left;white-space:normal;font-size:12px">${book}</td>
+      <td style="text-align:left"><input type="text" maxlength="200" value="${esc(t.note || '').replace(/"/g, '&quot;')}" placeholder="add a comment" title="Saved when you press Enter or click away" style="width:200px" onchange="tradePost({update:{id:${t.id},note:this.value}})"></td>
+      <td class="mute" style="white-space:nowrap">${new Date(t.created).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td>
+      <td style="white-space:nowrap" title="Time added plus the ${t.hours || 24}-hour listing length. Approximate: it counts from when the row was logged, not from when the auction was posted.">${t.status === 'listed' ? expiryText(t) : '–'}</td>
+      <td><button class="x" title="Edit prices" onclick="editTrade(${t.id})">✎</button><button class="x" title="Delete this row" onclick="if(confirm('Delete this row?'))tradePost({delete:${t.id}})">✕</button></td></tr>`;
+    return { t, q, net, html, backVal };
+  });
+  const failedRows = d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled'), nFail = failedRows.length, nRelisted = failedRows.filter((t) => t.relisted).length;
+  const done = realized - lost, best = done + openNet, worst = done - openDep, worstCash = worst - invested + scrap;
+  morph($('topFigs'), `<div title="${nSold} sold for ${coin(realized)} profit, less ${coin(lost)} of deposits lost on failed listings"><span>Profit so far</span><b class="${tone(done)}">${coin(done)}</b></div>
+    <div title="${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell"><span>On sale right now</span><b>${coin(openList)}</b></div>`);
+  morph($('tTotalsOld'), d.trades.length ? `
+    <div><span>Profit so far</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold for ${coin(realized)} profit, ${coin(lost)} of deposits lost on failed listings</span></div>
+    <div><span>Failed so far</span><b class="big ${lost ? 'bad' : ''}">${nFail} auction${nFail === 1 ? '' : 's'}</b><span><b class="${lost ? 'bad' : ''}">${coin(lost)}</b> of deposits lost${nFail ? `, ${coin(Math.round(lost / nFail))} each on average` : ''}${nRelisted ? ` · ${nRelisted} relisted` : ''}${nFail - nRelisted > 0 ? ` · ${nFail - nRelisted} still in your bags` : ''}${nSold + nFail ? ` · ${Math.round(nFail / (nSold + nFail) * 100)}% of finished auctions` : ''}</span></div>
+    <div><span>Best case profit: everything listed sells</span><b class="big ${tone(best)}">${coin(best)}</b><span>${coin(done)} so far + ${coin(openNet)} still to come; deposits come back</span></div>
+    <div><span>Second worst case: nothing more sells, leftovers resold on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big ${tone(worst - invested + resale)}">${coin(worst - invested + resale)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(resale)} from reselling them at today's lowest price there, after that house's cut${noBack ? ` (${noBack} rows have no listing there: vendor price used)` : ''}. Relisting deposits are not counted</span></div>
+    <div><span>Worst case profit: nothing more sells</span><b class="big ${tone(worstCash)}">${coin(worstCash)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(scrap)} from vendoring them${noVendor ? ` (${noVendor} rows have no vendor price)` : ''}. If you keep the items instead of vendoring: ${coin(worst)} in cash results, with ${coin(invested)} of stock in your bags</span></div>
+    <div><span>On sale right now</span><b class="big">${coin(openList)}</b><span>${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell</span></div>
+    <div><span>In deposits right now</span><b class="big">${coin(openDep)}</b><span>paid on the ${nOpen} live auctions; returned on a sale, lost on expiry</span></div>
+    <div><span>Frozen right now</span><b class="big">${coin(invested + openDep)}</b><span>${coin(invested)} paid for unsold items + ${coin(openDep)} in deposits</span></div>
+    <div><span>Resell value: everything unsold back on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big">${coin(resale)}</b><span>at today's lowest price there, after that house's cut, against ${coin(invested)} paid: <b class="${tone(resale - invested)}">${coin(resale - invested)}</b>${noBack ? ` · ${noBack} rows have no listing there, vendor price used` : ''}. Relisting deposits and falling prices not counted</span></div>
+    <div><span>Scrap value: vendor everything unsold</span><b class="big">${coin(scrap)}</b><span>against ${coin(invested)} paid: <b class="${tone(scrap - invested)}">${coin(scrap - invested)}</b></span></div>` : '');
+  morph($('tSummary'), d.trades.length ? `${d.trades.length} rows · <b style="color:var(--ink)">${nOpen} listed</b>: ${coin(openNet)} profit if all sell, ${coin(openDep)} in deposits at risk · <b style="color:var(--ink)">${nSold} sold</b>: <span class="${realized >= 0 ? 'good' : 'bad'}">${coin(realized)}</span> realised · deposits lost ${coin(lost)} · ${coin(invested)} tied up in unsold items. A deposit is returned when the auction sells and lost when it expires or is cancelled.` : 'No trades logged yet. Add one above.');
+  $('tHead').textContent = d.trades.length ? `${nOpen} listed · ${nSold} sold · ${d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled').length} failed${lost ? ` (${coin(lost)} deposits lost)` : ''} · ${coin(realized - lost)} realised${d.trades.some((t) => t.maybeSold || t.maybeExpired) ? ` · ● ${d.trades.filter((t) => t.maybeSold).length} possibly sold${d.trades.some((t) => t.maybeExpired) ? `, ${d.trades.filter((t) => t.maybeExpired).length} possibly expired` : ''}` : ''}` : 'nothing logged yet';
+  renderAnalytics(d, { done, invested, openNet, openDep, scrap, worstCash });
+  const held = new Map();
+  for (const t of d.trades) if (t.status === 'holding') held.set(t.item, (held.get(t.item) || 0) + 1);
+  holdItems = [...held.keys()];
+  holdVendor = holdItems.map((name) => d.trades.find((t) => t.item === name)?.vendor ?? null);
+  morph($('tHold'), held.size ? `<p style="margin:10px 0 4px"><b>Holding, not listed yet.</b> <span class="mute">Set one price to list every copy of an item at once. The deposit is the vendor price × the rate for the house and length; type the game's figure to override it.</span></p>` +
+    holdItems.map((name, i) => `<div class="bar" data-key="${esc(name)}" style="margin:4px 0"><b style="min-width:220px">${esc(name)} ×${held.get(name)}</b>
+      <label>Sold on <select id="hH${i}" onchange="holdHint(${i})"><option>neutral</option><option>horde</option><option>alliance</option></select></label>
+      <label title="Unit price for ONE item">Listed at, <b>each</b> <input id="hP${i}" type="text" inputmode="decimal" placeholder="e.g. 44s" style="width:110px"></label>
+      <label>Listed for <select id="hT${i}" onchange="holdHint(${i})"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24" selected>24 hours</option></select></label>
+      <label>Vendor price, <b>each</b> <input id="hV${i}" type="text" inputmode="decimal" style="width:110px" value="${holdVendor[i] != null ? holdVendor[i] / 10000 : ''}" placeholder="not known: type it" oninput="holdHint(${i})"></label>
+      <label title="Deposit for ONE item">Deposit, <b>each</b> <input id="hD${i}" type="text" inputmode="decimal" placeholder="auto" style="width:110px"></label>
+      <button onclick="listHolding(${i})">List all ${held.get(name)}</button></div>`).join('') : '');
+  holdItems.forEach((_, i) => holdHint(i));
+  // ---------- the three figures that matter, with their shares as one bar ----------
+  const nFailAll = failedRows.length, share = [Math.max(done, 0), Math.max(openNet, 0), openDep], shareSum = share.reduce((a, b) => a + b, 0) || 1;
+  morph($('tTotals'), d.trades.length ? `
+    <div class="tfig">
+      <div title="Profit of the sold auctions less the deposits lost on failed ones"><span>Banked</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold, ${nFailAll} failed</span></div>
+      <div title="Profit after the cut if every live auction sells; the deposits come back"><span>Still to come if all sell</span><b class="big">${coin(openNet)}</b><span>${nOpen} auction${nOpen === 1 ? '' : 's'} live</span></div>
+      <div title="Deposits on the live auctions: returned on a sale, lost when an auction expires. You keep the items."><span>At risk</span><b class="big ${openDep ? 'bad' : ''}">${coin(openDep)}</b><span>deposits lost if none sell · ${coin(invested)} paid for unsold items</span></div>
+    </div>
+    <div class="tbar" role="img" aria-label="Banked, still to come and at risk as shares of the total"><i style="width:${(share[0] / shareSum * 100).toFixed(1)}%;background:var(--good)"></i><i style="width:${(share[1] / shareSum * 100).toFixed(1)}%;background:var(--mute)"></i><i style="width:${(share[2] / shareSum * 100).toFixed(1)}%;background:var(--bad)"></i></div>` : '');
+  $('tMoreBox').hidden = !d.trades.length;
+
+  // ---------- needs you now: only what is worth doing in game, and what it brings ----------
+  // One line for the mail, one for unlisted items, then undercut auctions, but only where cancelling and relisting pays:
+  // the deposit lost by cancelling is at most a third of the profit left at the new price. Sales are never marked from
+  // here: they come from the mails in the addon's log.
+  attnList = [];
+  const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0);
+  const names = (a, max = 4) => {
+    const m = new Map(); for (const t of a) m.set(t.item, (m.get(t.item) || 0) + (t.qty || 1));
+    const l = [...m].sort((x, y) => y[1] - x[1]).map(([n, k]) => esc(n) + (k > 1 ? ` ×${k}` : ''));
+    return l.slice(0, max).join(', ') + (l.length > max ? ` and ${l.length - max} more` : '');
+  };
+  const isOver = (t) => t.maybeSold || t.maybeExpired || expiryAt(t) < Date.now();
+  const ended = d.trades.filter((t) => t.status === 'listed' && isOver(t)), unlisted = d.trades.filter((t) => t.status === 'holding');
+  if (ended.length) attnList.push({ key: 'mail', chip: 'Check mail', cls: 'warn', html: `<b>${units(ended)} auction${units(ended) === 1 ? ' looks' : 's look'} finished</b> <span class="mute">${names(ended)}. Collect the mail, then paste the addon's log here.</span>` });
+  if (unlisted.length) attnList.push({ key: 'list', chip: 'List', cls: '', html: `<b>${units(unlisted)} item${units(unlisted) === 1 ? '' : 's'} not listed yet</b> <span class="mute">${names(unlisted)}</span>` });
+  // What cancelling one really costs. The addon logs the deposit charged; older gear rows hold a fifth of it, so count the full amount.
+  const cancelCost = (t) => {
+    if (t.auction_id || t.stacks) return t.deposit;
+    const full = t.vendor == null ? null : t.vendor * (d.depositRates[t.sell_house]?.[t.hours || 24] ?? 0.6) * (t.sell_house === 'neutral' ? 5 : 1);
+    return full == null ? null : Math.round(Math.max(full, t.deposit || 0));
+  };
+  const relist = [], leave = [], liveBy = new Map();
+  for (const t of d.trades) if (t.status === 'listed' && !isOver(t) && t.list_price != null && t.sellLow != null) (liveBy.get(t.item) || liveBy.set(t.item, []).get(t.item)).push(t);
+  for (const [name, ts] of liveBy) {
+    const mine = Math.min(...ts.map((t) => t.list_price)), lot = ts.filter((t) => t.list_price === mine), t = lot[0];
+    if (mine <= t.sellLow || expiryAt(t) - Date.now() < 3600e3) continue; // the last hour is not worth a new deposit
+    const price = t.sellLow - 1, n = units(lot), costs = lot.map(cancelCost);
+    if (price < 1 || costs.includes(null) || lot.some((x) => x.buy_price == null)) continue;
+    const lost = costs.reduce((x, y) => x + y, 0), profit = Math.round(lot.reduce((x, r) => x + (price * (1 - (d.cuts[r.sell_house] ?? 0.05)) - r.buy_price) * (r.qty || 1), 0));
+    if (profit <= 0 || lost > profit / 3) { leave.push(name); continue; }
+    relist.push({ key: 'relist:' + name, name, chip: 'Relist', cls: 'bad', gain: profit - lost, html: `<b>${esc(name)}${n > 1 ? ` ×${n}` : ''}</b> <span class="mute" title="Lowest on ${t.sell_house} at the last scan: ${coin(t.sellLow)}. Profit if sold at the new price, less the deposit lost by cancelling.">${coin(mine)} → <span class="good">${coin(price)}</span>${n > 1 ? ' each' : ''}. Cancelling loses ${coin(lost)}, leaves ${coin(profit - lost)} profit if ${n > 1 ? 'they sell' : 'it sells'}.</span>` });
+  }
+  relist.sort((a, b) => b.gain - a.gain);
+  attnList.push(...relist.slice(0, 5));
+  const notes = [relist.length > 5 && `Also undercut, for less money: ${relist.slice(5).map((r) => esc(r.name)).join(', ')}.`, leave.length && `Undercut, but not worth the deposit to relist: ${leave.map(esc).join(', ')}.`].filter(Boolean).join(' ');
+  morph($('tAttn'), !d.trades.length ? '' : '<p style="margin:14px 0 2px"><b>Needs you now</b></p>' + (attnList.length
+    ? attnList.map((a, i) => `<div class="attn" data-key="${esc(a.key)}"><span class="wchip ${a.cls}">${a.chip}</span><span class="attn-t">${a.html}</span>${a.name ? `<button onclick="attnOpen(${i})">Open</button>` : ''}</div>`).join('')
+    : '<div class="attn mute">Nothing to do right now.</div>') + (notes ? `<div class="mute" style="font-size:12px;padding:6px 0;border-top:1px solid var(--line)">${notes}</div>` : ''));
+
+  // ---------- positions: a tab per outcome, one line per item, lots inside it, every copy inside a lot ----------
+  const TABSETS = { open: ['listed', 'holding'], sold: ['sold'], failed: ['expired', 'cancelled'] };
+  const nTab = (k) => d.trades.filter((t) => TABSETS[k].includes(t.status)).length;
+  morph($('tTabs'), [['open', 'Open'], ['sold', 'Sold'], ['failed', 'Failed']].map(([k, n]) => `<button class="${tradeTab === k ? 'on' : ''}" onclick="setTradeTab('${k}')">${n} ${nTab(k)}</button>`).join(''));
+  const groups = new Map();
+  for (const r of rows) if (TABSETS[tradeTab].includes(r.t.status)) (groups.get(r.t.item) || groups.set(r.t.item, []).get(r.t.item)).push(r);
+  tradeGroups = [...groups.keys()];
+  const avg = (list, f) => { const v = list.map(f).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
+  const qsum = (g) => g.reduce((n, r) => n + r.q, 0);
+  const day = (ms) => new Date(ms).toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const HEADS = {
+    open: ['Units', 'Paid → listed, each', 'Against market', 'If all sell', 'Ends (approx.)'],
+    sold: ['Units', 'Paid → sold at, each', '', 'Profit', 'Last sold'],
+    failed: ['Units', 'Paid → listed, each', '', 'Deposits lost', 'Last failed'],
+  }[tradeTab];
+  const fullHead = `<tr><th style="text-align:left">Item</th><th>Bought on</th><th title="Price paid for ONE item">Bought at, each</th><th>Sold on</th><th title="Unit price of the auction: the price of ONE item">Listed at, each</th><th title="Your listed price against the lowest price on that house at the last hourly scan">Undercut by</th><th title="Deposit for ONE item">Deposit, each</th><th title="What a vendor pays for ONE item">Vendor pays, each</th><th title="What ONE item would fetch back on the house you bought it from, at today's lowest price there, after that house's cut">Resell, each</th><th title="Profit for ONE item after the cut">Profit if sold, each</th><th title="The deposit lost on ONE item">Loss if failed, each</th><th>Outcome</th><th>Status</th><th>Result</th><th style="text-align:left">Order book now</th><th style="text-align:left">Comment</th><th>Added</th><th>Expires (approx.)</th><th></th></tr>`;
+  const resultOf = (g) => g.reduce((a, r) => a + (r.t.status === 'sold' ? r.net || 0 : -(r.t.deposit || 0)), 0);
+  lotKeys = [];
+  const grouped = tradeGroups.map((name, gi) => {
+    const g = groups.get(name), open = openGroups.has(name), gid = g.find((r) => r.t.item_id)?.t.item_id || null;
+    const isFav = gid && (state?.cfg.favorites || []).includes(gid), isWatched = gid && (state?.watch || []).some((w) => w.id === gid);
+    const live = g.filter((r) => r.t.status === 'listed'), nH = g.length - live.length;
+    const toCome = live.reduce((a, r) => a + (r.net || 0), 0), dep = live.reduce((a, r) => a + (r.t.deposit || 0), 0);
+    const nMS = g.filter((r) => r.t.maybeSold).length, nME = g.filter((r) => r.t.maybeExpired).length;
+    const sub = tradeTab === 'open' ? [live.length && `${qsum(live)} listed`, nMS && `<b class="warn">● ${nMS} possibly sold</b>`, nME && `<b class="warn">● ${nME} possibly expired</b>`, nH && `${nH} not listed yet`].filter(Boolean).join(' · ')
+      : tradeTab === 'failed' ? [g.filter((r) => r.t.relisted).length && `${g.filter((r) => r.t.relisted).length} relisted`, g.filter((r) => !r.t.relisted).length && `${g.filter((r) => !r.t.relisted).length} still in your bags`].filter(Boolean).join(' · ') : '';
+    const cheapest = live.length ? live.reduce((a, r) => (r.t.list_price < a.list_price ? r.t : a), live[0].t) : null;
+    const res = resultOf(g), lastClosed = Math.max(...g.map((r) => r.t.closed || 0));
+    const head = `<tr class="grp" data-key="g:${esc(name)}" data-g="${gi}" onclick="toggleGroup(${gi})" style="cursor:pointer;background:rgba(127,127,127,.10)">
+      <td style="text-align:left"><div style="white-space:nowrap">${gid ? `<button class="star ${isFav ? 'on' : ''}" data-fav="${gid}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}" aria-label="Favorite" onclick="event.stopPropagation();toggleFav(${gid})">${isFav ? '★' : '☆'}</button> ${icon(gid)}` : ''}<b>${open ? '▾' : '▸'} ${esc(name)}</b>${gid ? (isWatched ? ' <span class="wchip good" title="On your watched list">watched</span>' : ` <button title="Add to the watched items" style="font-size:12px;padding:0 7px;margin-left:4px" onclick='event.stopPropagation();watch(${gid}, ${JSON.stringify(name).replace(/'/g, "&#39;")})'>＋ watch</button>`) : ''}</div>${sub ? `<div class="mute" style="font-size:12px">${sub}</div>` : ''}</td>
+      <td>${qsum(g)}</td>
+      <td title="Averages over this item's rows on this tab">${coin(avg(g, (r) => r.t.buy_price))} → ${coin(avg(tradeTab === 'open' ? live : g, (r) => r.t.list_price))}</td>
+      <td>${tradeTab === 'open' && cheapest ? undercutCell(cheapest) : ''}</td>
+      <td>${tradeTab === 'open' ? (live.length ? `<b class="${tone(toCome)}" title="Profit still to come if every live auction of this item sells">${coin(toCome)}</b><div class="mute" style="font-size:12px" title="Deposits lost if every live auction of this item fails; you keep the items">${coin(dep)} at risk</div>` : '–') : `<b class="${tone(res)}">${coin(res)}</b>`}</td>
+      <td style="white-space:nowrap">${tradeTab === 'open' ? (live.length ? expiryText(live.reduce((a, r) => (expiryAt(r.t) < expiryAt(a) ? r.t : a), live[0].t)) : '–') : lastClosed ? `<span class="mute">${day(lastClosed)}</span>` : '–'}</td>
+      <td style="white-space:nowrap">${live.length ? `<button class="okbtn" title="Mark several of these as sold in one go" onclick="event.stopPropagation();bulkMark(${gi},'sold')">✓ Sold…</button> <button class="failbtn" title="Mark several of these as failed (expired) in one go" onclick="event.stopPropagation();bulkMark(${gi},'expired')">✗ Failed…</button>` : ''}</td></tr>`;
+    if (!open) return head;
+    // lots: copies bought and listed together at the same prices
+    const lots = new Map();
+    for (const r of g) {
+      const t = r.t, k = [t.status, t.buy_house, t.buy_price, t.sell_house, t.list_price, t.hours, Math.floor((t.listed_at || t.created) / 600e3), t.closed ? Math.floor(t.closed / 3600e3) : '', t.relisted ? 1 : 0].join('|');
+      (lots.get(k) || lots.set(k, []).get(k)).push(r);
+    }
+    return head + [...lots.entries()].map(([k, l]) => {
+      const t = l[0].t, key = name + '\u0001' + k, li = lotKeys.push(key) - 1, lopen = openLots.has(key), n = qsum(l);
+      const what = t.status === 'holding' ? `${n} bought at ${coin(t.buy_price)}, not listed yet` : `${n} at ${coin(t.list_price)} each on ${esc(t.sell_house || '–')}`;
+      const flags = [l.some((r) => r.t.maybeSold) && `<b class="warn">● ${l.filter((r) => r.t.maybeSold).length} possibly sold</b>`, l.some((r) => r.t.maybeExpired) && `<b class="warn">● ${l.filter((r) => r.t.maybeExpired).length} possibly expired</b>`, t.relisted && '<span class="mute">relisted</span>'].filter(Boolean).join(' · ');
+      const lres = resultOf(l), lcome = l.reduce((a, r) => a + (r.net || 0), 0);
+      const row = `<tr class="lot" data-key="l:${esc(name + '|' + k)}" onclick="toggleLot(${li})" style="cursor:pointer" title="Click to see ${l.length === 1 ? 'this row' : 'each of these ' + l.length + ' rows'} with every column">
+        <td style="text-align:left;padding-left:26px">${lopen ? '▾' : '▸'} ${what} <span class="mute">· ${t.status === 'holding' ? 'added' : 'listed'} ${day(t.listed_at || t.created)}</span>${flags ? ' · ' + flags : ''}</td>
+        <td>${n}</td><td>${coin(t.buy_price)} → ${coin(t.list_price)}</td><td>${tradeTab === 'open' ? undercutCell(t) : ''}</td>
+        <td>${tradeTab === 'open' ? (t.status === 'listed' ? `<span class="${tone(lcome)}">${coin(lcome)}</span>` : '–') : `<span class="${tone(lres)}">${coin(lres)}</span>`}</td>
+        <td style="white-space:nowrap">${tradeTab === 'open' ? (t.status === 'listed' ? expiryText(t) : '–') : t.closed ? `<span class="mute">${day(t.closed)}</span>` : '–'}</td>
+        <td style="white-space:nowrap">${t.status === 'listed' ? `<button class="okbtn" title="Mark some or all of this lot as sold" onclick="event.stopPropagation();lotMark(${li},'sold')">✓ Sold${n > 1 ? '…' : ''}</button> <button class="failbtn" title="Mark some or all of this lot as failed (expired)" onclick="event.stopPropagation();lotMark(${li},'expired')">✗ Failed${n > 1 ? '…' : ''}</button>` : ''}</td></tr>`;
+      lotIds[li] = l.map((r) => r.t.id);
+      return row + (lopen ? `<tr class="lotrows" data-key="r:${esc(name + '|' + k)}"><td colspan="7" style="padding:4px 0 10px 26px"><div class="tablewrap"><table>${fullHead}${l.map((r) => r.html).join('')}</table></div></td></tr>` : '');
+    }).join('');
+  }).join('');
+  morph($('trades'), !tradeGroups.length ? `<tr><td class="mute" style="text-align:left;padding:10px 0">${tradeTab === 'open' ? 'Nothing listed or held right now.' : tradeTab === 'sold' ? 'Nothing marked sold yet.' : 'No failed auctions.'}</td></tr>`
+    : `<tr><th style="text-align:left">Item</th>${HEADS.map((x) => `<th>${x}</th>`).join('')}<th></th></tr>` + grouped);
+  $('tGroupBtns').hidden = !d.trades.length;
+}
+// Analytics over the trade log: what is still at risk without the banked profit, returns, speed, and a per-item breakdown.
+function renderAnalytics(d, s) {
+  const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
+  const pct = (v) => v == null || !isFinite(v) ? '–' : (v * 100).toFixed(0) + '%';
+  const items = new Map();
+  let soldCost = 0, soldProfit = 0, soldHours = 0, nTimed = 0, nSold = 0, nFail = 0, nOpen = 0, first = Infinity;
+  for (const t of d.trades) {
+    const cut = d.cuts[t.sell_house] ?? 0.05, q = t.qty || 1, cost = (t.buy_price || 0) * q;
+    const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : 0;
+    const failed = t.status === 'expired' || t.status === 'cancelled';
+    const it = items.get(t.item) || items.set(t.item, { name: t.item, n: 0, sold: 0, open: 0, hold: 0, failed: 0, profit: 0, cost: 0, toCome: 0, risk: 0, stock: 0, scrap: 0, hours: 0, timed: 0 }).get(t.item);
+    it.n++; first = Math.min(first, t.created);
+    if (t.status === 'sold') {
+      nSold++; soldCost += cost; soldProfit += net; it.sold++; it.profit += net; it.cost += cost;
+      if (t.closed) { const h = (t.closed - t.created) / 3600e3; soldHours += h; nTimed++; it.hours += h; it.timed++; }
+    } else {
+      if (!t.relisted) { it.stock += cost; it.scrap += (t.vendor || 0) * q; }
+      if (failed) { nFail++; it.failed++; it.profit -= t.deposit || 0; }
+      else if (t.status === 'listed') { nOpen++; it.open++; it.toCome += net; it.risk += t.deposit || 0; }
+      else it.hold++;
+    }
+  }
+  const openWorst = -s.openDep - s.invested + s.scrap; // what the unsold stock alone can still cost
+  const days = Math.max(1 / 24, (Date.now() - first) / 86400e3);
+  const closed = nSold + nFail;
+  $('tAnHead').textContent = d.trades.length ? `open positions alone: worst ${coin(openWorst)}, best ${coin(s.openNet)}` : '';
+  morph($('tAn'), d.trades.length ? `
+    <div><span>Worst case without the banked profit</span><b class="big ${tone(openWorst)}">${coin(openWorst)}</b><span>what the unsold stock alone can lose: ${coin(s.openDep)} deposits + ${coin(s.invested)} paid − ${coin(s.scrap)} vendor value. Your ${coin(s.done)} banked profit turns this into ${coin(s.worstCash)} overall</span></div>
+    <div><span>Profit banked covers</span><b class="big">${openWorst < 0 ? pct(s.done / -openWorst) : '–'}</b><span>of that worst-case loss${openWorst < 0 && s.done < -openWorst ? `; ${coin(-openWorst - s.done)} more profit makes the whole book loss-proof` : openWorst < 0 ? '; the book can no longer end in a loss' : ''}</span></div>
+    <div><span>Return on sold items</span><b class="big ${tone(soldProfit)}">${soldCost ? pct(soldProfit / soldCost) : '–'}</b><span>${coin(soldProfit)} profit on ${coin(soldCost)} paid; ${nSold ? coin(Math.round(soldProfit / nSold)) : '–'} per sale</span></div>
+    <div><span>Return if everything listed sells</span><b class="big ${tone(s.openNet)}">${s.invested ? pct(s.openNet / s.invested) : '–'}</b><span>${coin(s.openNet)} on ${coin(s.invested)} of unsold stock</span></div>
+    <div><span>Sell-through</span><b class="big">${closed ? pct(nSold / closed) : '–'}</b><span>${nSold} sold, ${nFail} failed, ${nOpen} still listed (${pct(nSold / d.trades.length)} of all rows sold so far)</span></div>
+    <div><span>Speed</span><b class="big">${coin(Math.round(s.done / days))}/day</b><span>${coin(s.done)} over ${days.toFixed(1)} days since the first row${nTimed ? `; a sale takes ${(soldHours / nTimed).toFixed(1)} h on average from logging to marking it sold` : ''}</span></div>` : '');
+  const rows = [...items.values()].sort((a, b) => (b.profit + b.toCome) - (a.profit + a.toCome));
+  morph($('tAnItems'), rows.length ? `<tr><th style="text-align:left">Item</th><th>Rows</th><th>Sold</th><th>Listed</th><th>Holding</th><th>Failed</th><th>Profit banked</th><th>Return on sold</th><th>Still to come</th><th>Worst case from here</th><th>Avg hours to sell</th></tr>` +
+    rows.map((it) => { const w = -it.risk - it.stock + it.scrap; return `<tr data-key="${esc(it.name)}"><td style="text-align:left">${esc(it.name)}</td><td>${it.n}</td><td>${it.sold}</td><td>${it.open}</td><td>${it.hold}</td><td>${it.failed}</td>
+      <td><b class="${tone(it.profit)}">${coin(it.profit)}</b></td><td>${it.cost ? pct(it.profit / it.cost) : '–'}</td><td class="${tone(it.toCome)}">${coin(it.toCome)}</td>
+      <td class="${tone(w)}" title="Deposits lost and the unsold copies vendored">${it.stock || it.risk ? coin(w) : '–'}</td><td>${it.timed ? (it.hours / it.timed).toFixed(1) : '–'}</td></tr>`; }).join('') : '');
+}
+// Approximate end of a live auction: when the row was added plus its listing length (24 hours unless the row says otherwise).
+const expiryAt = (t) => (t.listed_at || t.created) + (t.hours || 24) * 3600e3;
+function expiryText(t) {
+  const at = expiryAt(t), left = (at - Date.now()) / 3600e3;
+  const when = new Date(at).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+  return left <= 0 ? `<span class="warn">${when} · should have ended ${(-left).toFixed(1)} h ago</span>`
+    : `${when} <span class="${left < 3 ? 'warn' : 'mute'}">· ${left < 1 ? Math.round(left * 60) + ' min' : left.toFixed(1) + ' h'} left</span>`;
+}
+// How far a live auction sits above the lowest price on its house (hourly scan). The feed misses some auctions, so "lowest" can be wrong.
+function undercutCell(t) {
+  if (t.status !== 'listed' || t.list_price == null) return '–';
+  if (t.sellLow == null) return '<span class="mute" title="Nothing is listed on that house in the last scan">no listings seen</span>';
+  const d = t.list_price - t.sellLow, when = t.sellScan ? `, scanned ${ago(t.sellScan)}` : '';
+  if (d <= 0) return `<span class="good" title="Lowest on ${t.sell_house} is ${coin(t.sellLow)}${when}">${d === 0 ? 'lowest price' : 'lowest, by ' + coin(-d)}</span>`;
+  return `<span class="bad" title="Lowest on ${t.sell_house} is ${coin(t.sellLow)}${when}">${coin(d)}</span><div style="font-size:12px" class="mute">${(d / t.list_price * 100).toFixed(d / t.list_price < 0.1 ? 1 : 0)}% under you</div>`;
+}
+// Mark several live auctions of one item as sold or failed at once: asks how many and, if listed at several prices, which one.
+function bulkMark(gi, status) {
+  const name = tradeGroups[gi], live = tradeData.trades.filter((t) => t.item === name && t.status === 'listed');
+  const prices = [...new Map(live.map((t) => [t.list_price, live.filter((x) => x.list_price === t.list_price).length])).entries()].sort((a, b) => a[0] - b[0]);
+  let price = prices[0][0];
+  if (prices.length > 1) {
+    const ans = prompt(`Which unit price? ${name} is live at:\n` + prices.map(([p, k], i) => `${i + 1}. ${coin(p)} each × ${k}`).join('\n') + '\nType the number of the line.', '1');
+    if (ans === null) return;
+    const pick = prices[Math.round(+ans) - 1]; if (!pick) { alert('No such line.'); return; }
+    price = pick[0];
+  }
+  const max = prices.find(([p]) => p === price)[1];
+  const n = prompt(`How many ${name} at ${coin(price)} each ${status === 'sold' ? 'sold' : 'failed (expired or cancelled)'}? ${max} are live.`, String(max));
+  if (n === null) return;
+  const count = Math.round(+n); if (!(count >= 1 && count <= max)) { alert(`Type a number from 1 to ${max}.`); return; }
+  tradePost({ bulk: { item: name, list_price: price, count, status } });
+}
+// Fill the add form from a watched item: current lowest buy price, and one copper under the lowest sell price.
+function logTradeFor(id, name) {
+  const c = state.cfg, w = state.watch.find((x) => x.id === id), home = w?.rows.find((r) => r.region === c.home.region && r.set === c.home.set);
+  $('tradesBox').open = true;
+  $('tItem').value = name; tradeItemId = id;
+  $('tBuyH').value = c.buy; $('tSellH').value = c.sell;
+  if (home?.buy?.minp) $('tBuy').value = home.buy.minp / 10000;
+  if (home?.sell?.minp) $('tList').value = Math.max(1, home.sell.minp - 1) / 10000;
+  $('tStatus').value = 'holding';
+  lookupVendor(); addPreview();
+  $('tradesBox').scrollIntoView({ behavior: 'smooth', block: 'start' }); $('tCopies').focus(); $('tCopies').select();
+}
+// The whole trade log as a CSV file, as a backup or for a spreadsheet. Prices in copper and in gold.
+function downloadTrades() {
+  const cols = ['id', 'item', 'item_id', 'status', 'buy_house', 'buy_price', 'sell_house', 'list_price', 'deposit', 'hours', 'vendor', 'created', 'closed', 'note'];
+  const q = (v) => v == null ? '' : /[",\n]/.test(String(v)) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v);
+  const iso = (ms) => ms ? new Date(ms).toISOString() : '';
+  const lines = [[...cols, 'buy_gold', 'list_gold', 'profit_if_sold_copper'].join(',')].concat(tradeData.trades.map((t) => [...cols.map((k) => q(k === 'created' || k === 'closed' ? iso(t[k]) : t[k])), t.buy_price != null ? t.buy_price / 10000 : '', t.list_price != null ? t.list_price / 10000 : '', t.buy_price != null && t.list_price != null ? Math.round(t.list_price * (1 - (tradeData.cuts[t.sell_house] ?? 0.05)) - t.buy_price) : ''].join(',')));
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv' }));
+  a.download = 'my-trades-' + new Date().toISOString().slice(0, 10) + '.csv';
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+// Writ delivery: the nearest neutral auction house and the nearest city one of the faction house(s) in use; the closer is in bold
+function ahLine(L) {
+  const yd = (n) => `about ${n.toLocaleString()} yd`;
+  const opts = [{ label: 'neutral', ah: L.ah, yards: L.ahYards }, ...[scanData?.buy, scanData?.sell].filter((f, k, a) => f && f !== 'neutral' && a.indexOf(f) === k && L.fac?.[f]).map((f) => ({ label: f, ah: L.fac[f].ah, yards: L.fac[f].yards }))];
+  const best = opts.reduce((x, y) => (y.yards < x.yards ? y : x));
+  const part = (o) => { const s = `${o.label[0].toUpperCase() + o.label.slice(1)} auction house: ${esc(o.ah)} ${yd(o.yards)}`; return o === best && opts.length > 1 ? `<b>${s} · closer</b>` : s; };
+  const lead = L.nearAh ? `✔ Delivered right at the neutral auction house in ${esc(L.ah)}. ` : L.ahZone ? `Same zone as the neutral auction house in ${esc(L.ah)}. ` : '';
+  return `<div style="font-size:12px" class="${L.nearAh ? 'good' : L.ahZone ? 'warn' : 'mute'}" title="Straight-line distance on the same continent, not travel time">${lead}${opts.map(part).join(' · ')}</div>`;
+}
+let watchKeySeen = null;
+let tradeGroups = [];
+// My trades view state: which tab, which lots are open, and the lists the row buttons point into
+let tradeTab = ['open', 'sold', 'failed'].includes(localStorage.getItem('tradeTab')) ? localStorage.getItem('tradeTab') : 'open';
+let attnList = [], lotKeys = [], lotIds = [];
+const openLots = new Set();
+function setTradeTab(k) { tradeTab = k; localStorage.setItem('tradeTab', k); renderTrades(); }
+function toggleLot(i) { const k = lotKeys[i]; openLots.has(k) ? openLots.delete(k) : openLots.add(k); renderTrades(); }
+function lotMark(i, status) { // the oldest N rows of one lot
+  const ids = [...lotIds[i]].sort((a, b) => a - b);
+  let count = ids.length;
+  if (ids.length > 1) {
+    const n = prompt(`How many of this lot ${status === 'sold' ? 'sold' : 'failed (expired or cancelled)'}? It has ${ids.length}.`, String(ids.length));
+    if (n === null) return;
+    count = Math.round(+n); if (!(count >= 1 && count <= ids.length)) { alert(`Type a number from 1 to ${ids.length}.`); return; }
+  }
+  tradePost({ markIds: ids.slice(0, count), status });
+}
+function attnOpen(i) {
+  const a = attnList[i]; if (!a) return;
+  tradeTab = 'open'; localStorage.setItem('tradeTab', 'open'); openGroups.add(a.name); renderTrades();
+  document.querySelector(`#trades tr.grp[data-g="${tradeGroups.indexOf(a.name)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+const openGroups = new Set(); // item groups currently expanded in the trades table
+function toggleGroup(i) { const n = tradeGroups[i]; openGroups.has(n) ? openGroups.delete(n) : openGroups.add(n); renderTrades(); }
+function allGroups(open) { openGroups.clear(); if (open) tradeGroups.forEach((n) => openGroups.add(n)); renderTrades(); }
+let holdItems = [], holdVendor = [];
+function listHolding(i) {
+  const price = toCopper($('hP' + i).value);
+  if (!price) { alert('Type the listing price first.'); return; }
+  const body = { item: holdItems[i], list_price: price, sell_house: $('hH' + i).value, hours: +$('hT' + i).value };
+  const vend = $('hV' + i).value === '' ? null : toCopper($('hV' + i).value);
+  if (vend != null && vend !== holdVendor[i]) body.vendor = vend;
+  if ($('hD' + i).value !== '') body.deposit = toCopper($('hD' + i).value);
+  tradePost({ listHolding: body });
+}
+function editTrade(id) {
+  const t = tradeData.trades.find((x) => x.id === id);
+  const ask = (label, v) => { const r = prompt(label + ' for ONE item (gold like 0.8888, or coins like 88s 88c)', v == null ? '' : (v / 10000).toString()); return r === null ? undefined : toCopper(r.trim()); };
+  const buy = ask('Bought at', t.buy_price); if (buy === undefined) return;
+  const list = ask('Listed at', t.list_price); if (list === undefined) return;
+  const dep = ask('Deposit', t.deposit); if (dep === undefined) return;
+  tradePost({ update: { id, buy_price: buy, list_price: list, deposit: dep } });
+}
+let tSearchTimer;
+$('tItem').addEventListener('input', () => {
+  tradeItemId = null; clearTimeout(tSearchTimer);
+  tSearchTimer = setTimeout(async () => {
+    const term = $('tItem').value.trim(); if (term.length < 2) return;
+    const r = await (await fetch('/api/search?q=' + encodeURIComponent(term))).json();
+    $('tItems').innerHTML = (r.items || []).map((i) => `<option value="${esc(i.name)}" data-id="${i.id}">`).join('');
+    const hit = (r.items || []).find((i) => i.name.toLowerCase() === term.toLowerCase());
+    if (hit) tradeItemId = hit.id;
+    await lookupVendor();
+  }, 300);
+});
+// Vendor price for the item in the add form: saved or looked up online; the deposit follows from it.
+let tVendKnown = null; addPreview();
+async function lookupVendor() {
+  const name = $('tItem').value.trim(); if (!name) return;
+  const dj = await (await fetch(`/api/deposit?name=${encodeURIComponent(name)}${tradeItemId ? '&id=' + tradeItemId : ''}&house=${$('tSellH').value}&hours=${$('tHours').value}`)).json();
+  tVendKnown = dj.vendor; setTimeout(addPreview, 0);
+  $('tVend').value = dj.vendor != null ? dj.vendor / 10000 : '';
+  $('tVend').placeholder = dj.vendor != null ? '' : 'not known: type it';
+  depositHint();
+}
+const rateFor = (house, hours) => tradeData?.depositRates?.[house]?.[hours] ?? 1;
+function depositHint() {
+  const v = toCopper($('tVend').value);
+  $('tDep').placeholder = v ? 'auto: ' + Math.max(1, Math.round(v * rateFor($('tSellH').value, $('tHours').value))) / 10000 : 'needs vendor price';
+}
+['tVend', 'tHours', 'tSellH'].forEach((id) => $(id).addEventListener('input', depositHint));
+// live preview, Enter to add, and the house and length choices are remembered between visits
+['tCopies', 'tBuy', 'tList', 'tVend', 'tDep', 'tHours', 'tSellH', 'tBuyH'].forEach((id) => { $(id).addEventListener('input', addPreview); $(id).addEventListener('change', addPreview); });
+['tItem', 'tCopies', 'tBuy', 'tList', 'tVend', 'tDep', 'tNote'].forEach((id) => $(id).addEventListener('keydown', (e) => { if (e.key === 'Enter' && (id !== 'tItem' || $('tBuy').value || $('tList').value)) { e.preventDefault(); $('tAdd').click(); } }));
+for (const id of ['tBuyH', 'tSellH', 'tHours']) { const v = localStorage.getItem('pref-' + id); if (v && [...$(id).options].some((o) => o.value === v)) $(id).value = v; $(id).addEventListener('change', () => localStorage.setItem('pref-' + id, $(id).value)); }
+function holdHint(i) {
+  const v = toCopper($('hV' + i).value);
+  $('hD' + i).placeholder = v ? 'auto: ' + Math.max(1, Math.round(v * rateFor($('hH' + i).value, $('hT' + i).value))) / 10000 : 'needs vendor price';
+}
+$('tAdd').onclick = async () => {
+  const item = $('tItem').value.trim(); if (!item) { alert('Type an item name first.'); return; }
+  for (const id of ['tBuy', 'tList', 'tVend', 'tDep']) if ($(id).value.trim() !== '' && toCopper($(id).value) == null) { alert('One of the prices is not readable. Type gold (1.6666) or coins (1g 66s 66c, 45s).'); $(id).focus(); return; }
+  const body = { item, qty: 1, buy_house: $('tBuyH').value, buy_price: toCopper($('tBuy').value), sell_house: $('tSellH').value, list_price: toCopper($('tList').value), status: $('tStatus').value, note: $('tNote').value.trim() };
+  if (tradeItemId) body.item_id = tradeItemId;
+  body.hours = +$('tHours').value;
+  const vend = $('tVend').value === '' ? null : toCopper($('tVend').value);
+  if (vend != null && vend !== tVendKnown) body.vendor = vend; // typed or corrected: remembered for this item
+  if ($('tDep').value !== '') body.deposit = toCopper($('tDep').value);
+  await tradePost({ add: body, copies: +$('tCopies').value || 1 });
+  $('tItem').value = ''; $('tBuy').value = ''; $('tList').value = ''; $('tDep').value = ''; $('tVend').value = ''; $('tVend').placeholder = 'looked up'; $('tDep').placeholder = 'auto'; tVendKnown = null; $('tNote').value = ''; $('tCopies').value = 1; tradeItemId = null;
+};
+// ---------- best time to buy and sell ----------
+const DAYN = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+let tmLast = null, tmDraw = null, tmTimer = 0;
+async function loadTiming(refresh) {
+  const r = await (await fetch('/api/timing' + (refresh ? '?refresh=1' : ''))).json();
+  renderTiming(r);
+  clearTimeout(tmTimer);
+  if (r.status === 'running') tmTimer = setTimeout(() => loadTiming(), 5000);
+}
+// Everything the panel says, worked out from the raw patterns. Values are % above or below the average hour or day.
+function timingModel(d) {
+  const mean = (a) => { const v = a.filter((x) => x != null); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+  // The stored ratios do not average out at 1 (a plain "against the median" leaves every weekday above it), so re-base them.
+  const rebase = (a) => { const m = mean(a); return a.map((v) => (v == null ? null : (v / m - 1) * 100)); };
+  const side = (k) => {
+    const hi = k === 'sell', better = (a, b) => (hi ? a > b : a < b);
+    const hours = rebase(d.hours.map((x) => x[k])), days = rebase(d.days.map((x) => x[k])); // days: 0 = Sunday
+    let from = null, hv = null; // best three hours in a row, wrapping past midnight
+    for (let h = 0; h < 24; h++) { const v = [0, 1, 2].map((i) => hours[(h + i) % 24]); if (v.some((x) => x == null)) continue; const m = mean(v); if (hv == null || better(m, hv)) { hv = m; from = h; } }
+    // best weekday, plus its neighbours when they are too close to call (within half a percent)
+    let bd = null; days.forEach((v, i) => { if (v != null && (bd == null || better(v, days[bd]))) bd = i; });
+    if (from == null || bd == null) return null;
+    const near = (i) => days[i] != null && Math.abs(days[i] - days[bd]) <= 0.5, best = [bd];
+    for (let i = (bd + 6) % 7; best.length < 3 && near(i); i = (i + 6) % 7) best.unshift(i);
+    for (let i = (bd + 1) % 7; best.length < 3 && !best.includes(i) && near(i); i = (i + 1) % 7) best.push(i);
+    // how often it held: each week, and each day, against its own average
+    const held = (groups) => { const ok = groups.filter((g) => g.a != null && g.b != null); return ok.length ? { n: ok.filter((g) => better(g.a, g.b)).length, of: ok.length } : null; };
+    const weeks = new Map();
+    for (const x of d.daily || []) if (x[k] != null) { const wk = Math.floor((x.t / 86400 + 3) / 7); if (!weeks.has(wk)) weeks.set(wk, []); weeks.get(wk).push({ dow: new Date(x.t * 1000).getUTCDay(), v: x[k] }); }
+    const dayHeld = held([...weeks.values()].filter((w) => w.length >= 6).map((w) => ({ a: mean(w.filter((x) => best.includes(x.dow)).map((x) => x.v)), b: mean(w.map((x) => x.v)) })));
+    const hourHeld = held((d.hourDays || []).filter((x) => x[k].filter((v) => v != null).length >= 20).map((x) => ({ a: mean([0, 1, 2].map((i) => x[k][(from + i) % 24])), b: mean(x[k]) })));
+    const at = (t) => { const a = days[t.getUTCDay()], b = hours[t.getHours()]; return a == null || b == null ? null : ((1 + a / 100) * (1 + b / 100) - 1) * 100; };
+    const swing = (a) => { const v = a.filter((x) => x != null); return Math.max(...v) - Math.min(...v); };
+    return { hi, hours, days, from, to: (from + 3) % 24, hv, best, dv: mean(best.map((i) => days[i])), dayHeld, hourHeld, at, daySwing: swing(days), hourSwing: swing(hours) };
+  };
+  return { sell: side('sell'), buy: side('buy') };
+}
+const tmPc = (v) => { if (v == null) return '–'; const x = +v.toFixed(1); return (x > 0 ? '+' : x < 0 ? '−' : '') + Math.abs(x).toFixed(1) + '%'; };
+const tmHr = (h) => String(h).padStart(2, '0') + ':00';
+const tmDaysTxt = (b) => (b.length === 1 ? DAYN[b[0]] : DAYN[b[0]] + '–' + DAYN[b[b.length - 1]]);
+function tmCards() {
+  if (!tmLast) return;
+  const { d, m } = tmLast, now = new Date();
+  // next time both the weekday and the hours fit; weekdays are UTC days, as in the price history
+  const next = (s) => {
+    const t0 = new Date(now); t0.setMinutes(0, 0, 0);
+    for (let i = -2; i < 24 * 8; i++) { const t = new Date(t0.getTime() + i * 3600e3); if (t.getHours() !== s.from || !s.best.includes(t.getUTCDay())) continue; return i <= 0 ? 'Open now, until ' + tmHr(s.to) : 'Next: ' + t.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + tmHr(s.from); }
+    return '';
+  };
+  const row = (label, v, small) => `<div class="tmc-r"><span>${label}</span><b>${v}</b>${small ? `<small>${small}</small>` : ''}</div>`;
+  const card = (s, title, color, extra) => `<div class="tmc"><div class="tmc-k"><i style="background:${color}"></i>${title}</div>
+    <div class="tmc-v">${tmDaysTxt(s.best)}, ${tmHr(s.from)}–${tmHr(s.to)}</div><div class="tmc-next">${next(s)}</div>
+    ${row(`${tmDaysTxt(s.best)} against the week`, tmPc(s.dv), s.dayHeld ? `${s.hi ? 'Dearer' : 'Cheaper'} than the week's average in ${s.dayHeld.n} of ${s.dayHeld.of} weeks` : '')}
+    ${row(`${tmHr(s.from)}–${tmHr(s.to)} against the day`, tmPc(s.hv), s.hourHeld ? `${s.hi ? 'Dearer' : 'Cheaper'} than the day's average on ${s.hourHeld.n} of ${s.hourHeld.of} days` : '')}${extra}</div>`;
+  // where this hour ranks among the 168 hours of the week
+  const verdict = (s) => {
+    const v = s.at(now); if (v == null) return { v, t: 'No data', c: 'mute' };
+    const all = s.days.flatMap((a) => s.hours.map((b) => (a == null || b == null ? null : ((1 + a / 100) * (1 + b / 100) - 1) * 100))).filter((x) => x != null);
+    const beat = all.filter((x) => (s.hi ? x < v : x > v)).length / all.length;
+    return { v, beat, t: beat >= 0.75 ? 'Good' : beat <= 0.25 ? 'Poor' : 'Fair', c: beat >= 0.75 ? 'good' : beat <= 0.25 ? 'bad' : '' };
+  };
+  const a = verdict(m.sell), b = verdict(m.buy);
+  const nowRow = (x, what, house) => row(`${what} on ${house}`, `<span class="${x.c}">${x.t}</span>`, x.v == null ? '' : `Prices usually ${tmPc(x.v)} against average; better than ${Math.round(x.beat * 100)}% of the week`);
+  const rate = d.hours.map((x) => x.sellDown); let uh = null, uv = -1;
+  for (let h = 0; h < 24; h++) { const v = [0, 1, 2].map((i) => rate[(h + i) % 24]); if (v.every((x) => x != null) && v[0] + v[1] + v[2] > uv) { uv = v[0] + v[1] + v[2]; uh = h; } }
+  $('tmCards').innerHTML =
+    card(m.sell, `Sell on ${d.sell}`, 'var(--c-sell)', uh == null ? '' : row('Heaviest undercutting', `${tmHr(uh)}–${tmHr((uh + 3) % 24)}`, `The lowest price drops in ${Math.round(uv / 3 * 100)}% of those hours, so check your listings afterwards`)) +
+    card(m.buy, `Buy on ${d.buy}`, 'var(--c-buy)', '') +
+    `<div class="tmc"><div class="tmc-k">Right now</div><div class="tmc-v">${DAYN[now.getDay()]}, ${now.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</div><div class="tmc-next">Estimated from the weekday and the hour together</div>${nowRow(a, 'Selling', d.sell)}${nowRow(b, 'Buying', d.buy)}</div>`;
+}
+function renderTiming(r) {
+  const d = r.data, pctDone = Math.round((r.progress || 0) * 100), busy = r.status === 'running' ? ` · recalculating, ${pctDone}%` : '';
+  const m = d && timingModel(d);
+  if (!d || !m.sell || !m.buy) { $('tmHead').textContent = r.status === 'running' ? `working it out for the first time, ${pctDone}% (takes about a minute)` : (r.error || (d ? 'not enough price history yet' : 'not calculated yet')); return; }
+  tmLast = { d, m };
+  const { sell, buy } = m, span = (s) => `${tmDaysTxt(s.best)} ${tmHr(s.from)}–${tmHr(s.to)}`;
+  $('tmHead').textContent = `sell on ${d.sell} ${span(sell)}, buy on ${d.buy} ${span(buy)}${busy}`;
+  tmCards();
+  $('tmGist').textContent = `On ${d.sell}, prices move about ${sell.daySwing.toFixed(0)}% between the best and worst weekday and ${sell.hourSwing.toFixed(0)}% between the best and worst hour. ${sell.daySwing > sell.hourSwing * 1.2 ? 'Picking the right day matters more than the right hour.' : sell.hourSwing > sell.daySwing * 1.2 ? 'Picking the right hour matters more than the right day.' : 'The day and the hour matter about equally.'}`;
+  const order = [1, 2, 3, 4, 5, 6, 0], two = (k) => [{ name: `Sell on ${d.sell}`, color: 'var(--c-sell)', vals: k(sell) }, { name: `Buy on ${d.buy}`, color: 'var(--c-buy)', vals: k(buy) }];
+  tmDraw = () => {
+    const now = new Date();
+    tmPlot('tmByHour', { title: 'Price by hour of day', sub: 'against the average hour, your local time', kind: 'line', labels: d.hours.map((x) => tmHr(x.h)), series: two((s) => s.hours), now: now.getHours(),
+      bands: [{ from: sell.from, n: 3, color: 'var(--c-sell)', text: 'sell' }, { from: buy.from, n: 3, color: 'var(--c-buy)', text: 'buy' }] });
+    tmPlot('tmByDay', { title: 'Price by weekday', sub: 'against the average day of the week', kind: 'bar', labels: order.map((i) => DAYN[i]), series: two((s) => order.map((i) => s.days[i])), now: order.indexOf(now.getUTCDay()), mark: [sell, buy].map((s) => order.indexOf(s.days.indexOf((s.hi ? Math.max : Math.min)(...s.days.filter((v) => v != null))))) });
+  };
+  $('tmPlots').hidden = false; tmDraw();
+
+  // your items: the four-hour block each one sells highest in, strongest pattern first
+  const blocks = ['00–04', '04–08', '08–12', '12–16', '16–20', '20–24'];
+  const mine = d.mine.map((x) => { const ok = x.blocks.filter((v) => v != null); if (ok.length < 2) return null; const avg = ok.reduce((p, q) => p + q, 0) / ok.length, v = x.blocks.map((b) => (b == null ? null : (b / avg - 1) * 100)), mx = Math.max(...v.filter((b) => b != null)); return { id: x.id, name: x.name, v, mx, best: v.indexOf(mx), flat: mx - Math.min(...v.filter((b) => b != null)) < 3 }; }).filter(Boolean).sort((p, q) => p.flat - q.flat || q.mx - p.mx);
+  $('tmMineBox').hidden = !mine.length;
+  $('tmMineHead').textContent = `lowest price on ${d.sell} by time of day, against the item's own average. One week of data, so take it as a hint.`;
+  $('tmMine').innerHTML = `<tr><th>Item</th><th>Sells highest</th><th>Against average</th>${blocks.map((b) => `<th class="blk">${b}</th>`).join('')}</tr>` + mine.map((x) => `<tr><td>${icon(x.id)}<a href="#" data-tm="${x.id}">${esc(x.name)}</a></td>${x.flat ? '<td class="mute">No clear pattern</td><td class="mute">–</td>' : `<td>${blocks[x.best]}</td><td>${tmPc(x.mx)}</td>`}${x.v.map((v, i) => `<td class="blk${!x.flat && i === x.best ? ' best' : ' mute'}">${tmPc(v)}</td>`).join('')}</tr>`).join('');
+  $('tmMine').querySelectorAll('[data-tm]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); watch(+a.dataset.tm, mine.find((x) => x.id === +a.dataset.tm).name); }; });
+
+  // the full tables: best and worst quarter of each row coloured
+  const tint = (vals, v, hiGood) => { const s = vals.filter((x) => x != null).sort((a, b) => a - b); if (v == null || s.length < 4) return ''; const lo = s[Math.floor(s.length * 0.25)], hi = s[Math.floor(s.length * 0.75)]; return v >= hi ? (hiGood ? 'good' : 'bad') : v <= lo ? (hiGood ? 'bad' : 'good') : ''; };
+  const row = (label, title, vals, fmt, hiGood) => `<tr><td title="${title}">${label}</td>${vals.map((v) => `<td class="${tint(vals, v, hiGood)}" style="padding:4px 5px;font-size:12px">${fmt(v)}</td>`).join('')}</tr>`;
+  const pc0 = (v) => (v == null ? '–' : Math.round(v * 100) + '%'), get = (k) => d.hours.map((x) => x[k]);
+  $('tmHours').innerHTML = `<tr><th>Hour of day</th>${d.hours.map((x) => `<th style="padding:4px 5px">${String(x.h).padStart(2, '0')}</th>`).join('')}</tr>` +
+    row(`${d.sell} lowest price`, 'Against the average hour. Green: good hours to be selling.', sell.hours, tmPc, true) +
+    row(`${d.sell}: price fell`, 'How often the lowest price dropped within this hour: undercutting.', get('sellDown'), pc0, false) +
+    row(`${d.sell}: price rose`, 'How often the lowest price went up within this hour: the cheapest stock was bought out or ended.', get('sellUp'), pc0, true) +
+    row(`${d.buy} lowest price`, 'Against the average hour. Green: cheap hours to buy.', buy.hours, tmPc, false) +
+    row('Net margin', 'Typical margin after the cut when buying and selling in the same hour.', get('margin'), pc0, true) +
+    (d.sold && d.sold.some(Boolean) ? row(`${d.sell} units sold per hour`, 'From this app\'s own order-book tracking. Thin until it has run for several days.', d.hours.map((x) => d.sold[x.h]?.perHour ?? null), (v) => v == null ? '–' : v >= 1000 ? Math.round(v / 1000) + 'k' : v, true) : '');
+  const sp = order.map((i) => d.days[i].spread), spAvg = sp.reduce((a, b) => a + b, 0) / 7;
+  $('tmDays').innerHTML = `<tr><th>Weekday</th>${order.map((i) => `<th>${DAYN[i]}</th>`).join('')}</tr>` +
+    row(`${d.sell} market price`, 'Against the average weekday. Green: good days to sell.', order.map((i) => sell.days[i]), tmPc, true) +
+    row(`${d.buy} market price`, 'Against the average weekday. Green: cheap days to buy.', order.map((i) => buy.days[i]), tmPc, false) +
+    row('Sell price against buy price', 'After the cut, against the average weekday. Green: the gap between the houses is widest.', sp.map((v) => (v == null ? null : (v / spAvg - 1) * 100)), tmPc, true);
+  $('tmNote').innerHTML = `<b>Hours</b> use one week of hourly lowest prices for ${d.hourlyItems} items: yours plus the most traded. <b>Weekdays</b> use ${d.dailyItems.toLocaleString('en-GB')} items over ${d.dailyDays} days, counted as UTC days. Averages leave out the top and bottom tenth. Weekdays within half a percent of the best are shown together, because the data cannot separate them. "Right now" multiplies the weekday and hour patterns, which assumes the hours behave alike on every day. A holiday or a patch can upset all of this.`;
+  $('tmAge').innerHTML = `${d.region.toUpperCase()} ${esc(d.label || '')}. Calculated ${ago(Math.round(d.at / 1000))}, refreshed twice a day${busy}.${r.error ? ` <span class="warn">Last attempt failed: ${esc(r.error)}</span>` : ''}`;
+}
+// Two-series chart drawn at the real pixel width, so the text stays readable on a phone. Hover, touch or arrow keys read it out.
+function tmPlot(id, o) {
+  const el = $(id), W = el.clientWidth; if (!W) return; // box is closed: drawn when it opens
+  const H = 232, L = 40, R = 6, T = 20, B = 24, n = o.labels.length, slot = (W - L - R) / n;
+  const { lo, hi, ticks } = chartScale(o.series, true), y = (v) => T + (H - T - B) * (1 - (v - lo) / (hi - lo)), x = (i) => L + slot * (i + 0.5), y0 = y(0);
+  const tick = (t) => (t > 0 ? '+' : t < 0 ? '−' : '') + Math.abs(t) + '%';
+  const every = n > 7 ? (W < 420 ? 6 : 3) : 1;
+  const bands = (o.bands || []).flatMap((b) => { const a = Math.min(b.n, n - b.from), parts = [{ ...b, n: a }]; if (a < b.n) parts.push({ ...b, from: 0, n: b.n - a, text: '' }); return parts; });
+  const bw = Math.min(22, (slot - 10) / 2);
+  const bar = (i, k, v, color) => { const bx = x(i) + (k ? 1 : -bw - 1), yy = y(v), r = Math.min(4, bw / 2, Math.abs(yy - y0)), e = yy < y0 ? yy + r : yy - r; return `<path d="M${bx},${y0} V${e} Q${bx},${yy} ${bx + r},${yy} H${bx + bw - r} Q${bx + bw},${yy} ${bx + bw},${e} V${y0} Z" fill="${color}"/>`; };
+  const path = (vals) => { let up = true; return vals.map((v, i) => { if (v == null) { up = true; return ''; } const c = (up ? 'M' : 'L') + x(i).toFixed(1) + ',' + y(v).toFixed(1); up = false; return c; }).join(''); };
+  el.innerHTML = `<h3>${o.title} <span class="mute" style="font-weight:400">${o.sub}</span></h3><div class="legend">${o.series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>
+    <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" tabindex="0" role="img" aria-label="${o.title}, ${o.sub}. Use the arrow keys to read values; the same figures are in the All figures tables.">
+    ${bands.map((b) => `<rect x="${L + slot * b.from}" y="${T}" width="${slot * b.n}" height="${H - T - B}" fill="${b.color}" opacity=".13"/>${b.text ? `<text x="${L + slot * (b.from + b.n / 2)}" y="${T - 6}" text-anchor="middle" style="fill:var(--ink)">${b.text}</text>` : ''}`).join('')}
+    <rect class="slot" y="${T}" height="${H - T - B}" width="${slot}" fill="var(--ink)" opacity=".07" visibility="hidden"/>
+    ${ticks.map((t) => `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="${t === 0 ? 'var(--mute)' : 'var(--line)'}"/><text x="${L - 6}" y="${y(t) + 4}" text-anchor="end">${tick(t)}</text>`).join('')}
+    ${o.labels.map((l, i) => (i % every ? '' : `<text x="${x(i)}" y="${H - 7}" text-anchor="middle"${n <= 7 && i === o.now ? ' style="fill:var(--ink);font-weight:650"' : ''}>${l}</text>`)).join('')}
+    ${o.kind === 'line' ? `<line x1="${x(o.now)}" x2="${x(o.now)}" y1="${T}" y2="${H - B}" stroke="var(--mute)" stroke-dasharray="3 3"/>${bands.some((b) => o.now >= b.from - 1 && o.now <= b.from + b.n) ? '' : `<text x="${x(o.now)}" y="${T - 6}" text-anchor="middle">now</text>`}` : ''}
+    ${o.series.map((s, k) => (o.kind === 'line' ? `<path d="${path(s.vals)}" fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>` : s.vals.map((v, i) => (v == null ? '' : bar(i, k, v, s.color))).join('') + (s.vals[o.mark[k]] == null || slot < 70 ? '' : `<text x="${x(o.mark[k]) + (k ? 2 : -2)}" y="${y(s.vals[o.mark[k]]) + (s.vals[o.mark[k]] < 0 ? 13 : -5)}" text-anchor="${k ? 'start' : 'end'}" style="fill:var(--ink)">${tmPc(s.vals[o.mark[k]])}</text>`))).join('')}
+    ${o.kind === 'line' ? o.series.map((s) => `<circle class="dot" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2" visibility="hidden"/>`).join('') : ''}
+    <rect x="${L}" y="0" width="${W - L - R}" height="${H}" fill="transparent"/></svg><div class="tip" hidden></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), hl = el.querySelector('.slot'), dots = [...el.querySelectorAll('.dot')];
+  let cur = -1;
+  const show = (i) => {
+    cur = i; hl.setAttribute('x', L + slot * i); hl.setAttribute('visibility', 'visible');
+    dots.forEach((c, k) => { const v = o.series[k].vals[i]; c.setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { c.setAttribute('cx', x(i)); c.setAttribute('cy', y(v)); } });
+    tip.innerHTML = `<b>${o.labels[i]}</b>` + o.series.map((s) => `<div><i style="background:${s.color}"></i>${esc(s.name)}: <b>${tmPc(s.vals[i])}</b></div>`).join('');
+    tip.hidden = false;
+    const right = x(i) + slot / 2 + 8; tip.style.left = Math.max(0, right + tip.offsetWidth > W ? x(i) - slot / 2 - 8 - tip.offsetWidth : right) + 'px'; tip.style.top = (svg.offsetTop || el.querySelector('.legend').offsetTop + 20) + T + 'px';
+  };
+  const hide = () => { cur = -1; tip.hidden = true; hl.setAttribute('visibility', 'hidden'); dots.forEach((c) => c.setAttribute('visibility', 'hidden')); };
+  svg.onpointermove = svg.onpointerdown = (ev) => show(Math.max(0, Math.min(n - 1, Math.floor((ev.clientX - svg.getBoundingClientRect().left - L) / slot))));
+  svg.onpointerleave = svg.onblur = hide;
+  svg.onkeydown = (ev) => { const k = { ArrowRight: 1, ArrowLeft: -1 }[ev.key]; if (ev.key === 'Escape') hide(); if (k) { ev.preventDefault(); show(cur < 0 ? o.now : (cur + k + n) % n); } };
+}
+{ let w = 0; new ResizeObserver(([e]) => { const nw = Math.round(e.contentRect.width); if (nw && nw !== w) { w = nw; tmDraw?.(); } }).observe($('tmPlots')); }
+setInterval(() => tmCards(), 60000);
+// ---------- line chart for the order-book history: one y-axis, legend + end labels, hover read-out ----------
+const CW = 900, CH = 220, CM = { l: 46, r: 84, t: 10, b: 24 };
+function chartScale(series, zero) {
+  const all = series.flatMap((s) => s.vals).filter((v) => v != null);
+  let lo = Math.min(...all), hi = Math.max(...all);
+  if (zero) { lo = Math.min(lo, 0); hi = Math.max(hi, 0); }
+  const pad = (hi - lo || 1) * 0.12; lo -= pad; hi += pad;
+  const raw = (hi - lo) / 5, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 5, 10].map((m) => m * mag).find((s) => raw <= s) || mag * 10; // a round step at any scale
+  const ticks = []; for (let v = Math.ceil(lo / step) * step; v <= hi; v += step) ticks.push(+v.toFixed(2));
+  return { lo, hi, ticks, y: (v) => CM.t + (CH - CM.t - CM.b) * (1 - (v - lo) / (hi - lo)) };
+}
+const chartHead = (title, series) => `<h3>${esc(title)}</h3>${series.length > 1 ? `<div class="legend">${series.map((s) => `<span><i style="background:${s.color}"></i>${esc(s.name)}</span>`).join('')}</div>` : ''}`;
+const chartGrid = (sc, fmt) => sc.ticks.map((t) => `<line x1="${CM.l}" x2="${CW - CM.r}" y1="${sc.y(t)}" y2="${sc.y(t)}" stroke="var(--line)" stroke-width="${t === 0 ? 1.5 : 1}"/><text x="${CM.l - 6}" y="${sc.y(t) + 4}" text-anchor="end">${fmt(t)}</text>`).join('');
+function lineChart(id, title, labels, series, fmt) {
+  const el = $(id), sc = chartScale(series, false), n = labels.length;
+  const x = (i) => CM.l + (CW - CM.l - CM.r) * i / (n - 1);
+  const ends = series.map((s) => { const i = s.vals.findLastIndex((v) => v != null); return { s, y: sc.y(s.vals[i]) }; }).sort((a, b) => a.y - b.y);
+  // end labels only when the lines finish clearly apart; otherwise the legend alone names them
+  const apart = ends.every((e, i) => !i || e.y - ends[i - 1].y >= 13);
+  el.innerHTML = chartHead(title, series) + `<svg viewBox="0 0 ${CW} ${CH}" role="img" aria-label="${esc(title)}">${chartGrid(sc, fmt)}
+    ${labels.map((l, i) => (i % 3 === 0 ? `<text x="${x(i)}" y="${CH - 6}" text-anchor="middle">${l}</text>` : '')).join('')}
+    ${series.map((s) => `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" points="${s.vals.map((v, i) => (v == null ? '' : x(i).toFixed(1) + ',' + sc.y(v).toFixed(1))).join(' ')}"/>`).join('')}
+    ${series.length > 1 && apart ? ends.map((e) => `<circle cx="${x(n - 1)}" cy="${sc.y(e.s.vals[n - 1])}" r="4" fill="${e.s.color}" stroke="var(--card)" stroke-width="2"/><text x="${x(n - 1) + 9}" y="${e.y + 4}" style="fill:var(--ink)">${esc(e.s.name)}</text>`).join('') : ''}
+    <line class="cross" y1="${CM.t}" y2="${CH - CM.b}" stroke="var(--mute)" stroke-width="1" visibility="hidden"/>
+    ${series.map((s) => `<circle class="dot" r="4" fill="${s.color}" stroke="var(--card)" stroke-width="2" visibility="hidden"/>`).join('')}
+    <rect x="${CM.l}" y="${CM.t}" width="${CW - CM.l - CM.r}" height="${CH - CM.t - CM.b}" fill="transparent"/></svg><div class="tip" hidden></div>`;
+  const svg = el.querySelector('svg'), tip = el.querySelector('.tip'), cross = el.querySelector('.cross'), dots = [...el.querySelectorAll('.dot')];
+  const hide = () => { tip.hidden = true; cross.setAttribute('visibility', 'hidden'); dots.forEach((c) => c.setAttribute('visibility', 'hidden')); };
+  svg.onmouseleave = hide;
+  svg.onmousemove = (ev) => {
+    const r = svg.getBoundingClientRect(), px = (ev.clientX - r.left) / r.width * CW;
+    const i = Math.max(0, Math.min(n - 1, Math.round((px - CM.l) / (CW - CM.l - CM.r) * (n - 1))));
+    cross.setAttribute('x1', x(i)); cross.setAttribute('x2', x(i)); cross.setAttribute('visibility', 'visible');
+    series.forEach((s, k) => { const v = s.vals[i]; dots[k].setAttribute('visibility', v == null ? 'hidden' : 'visible'); if (v != null) { dots[k].setAttribute('cx', x(i)); dots[k].setAttribute('cy', sc.y(v)); } });
+    tip.innerHTML = `<b>${labels[i]}</b>` + series.map((s) => `<div><i style="background:${s.color}"></i>${esc(s.name)}: <b>${s.vals[i] == null ? '–' : fmt(s.vals[i])}</b></div>`).join('');
+    tip.hidden = false;
+    const box = el.getBoundingClientRect(), left = x(i) / CW * r.width + (r.left - box.left); // an svg has no offsetLeft
+    tip.style.left = (left > r.width * 0.7 ? left - tip.offsetWidth - 12 : left + 12) + 'px'; tip.style.top = (r.top - box.top + 8) + 'px';
+  };
+}
+loadTiming();
+$('skill').addEventListener('input', () => renderCrafts());
+$('skill').addEventListener('change', () => post({ skill: { profession: 'tailoring', level: +$('skill').value } }));
+['cProfit', 'cUps', 'cEst'].forEach((id) => $(id).addEventListener('change', () => renderCrafts()));
+function renderBz(b) {
+  if (!b) return;
+  const p = b.probe;
+  // shown on the closed box, so a broken feed is visible without opening it
+  $('bzHead').innerHTML = !b.configured ? 'no credentials saved yet'
+    : p && p.steps.some((s) => !s.ok) ? '<span class="bad">last test failed, open for details</span>' : 'credentials saved' + (p ? ', last test ok' : '');
+  $('bzStatus').innerHTML = (b.configured ? '<span class="good">Credentials saved.</span>' : '<span class="mute">No credentials saved yet.</span>') +
+    (p ? ` Last test ${new Date(p.at).toLocaleTimeString()}:<ul style="margin:6px 0 0">` + p.steps.map((s) => `<li class="${s.ok ? 'good' : 'bad'}">${esc(s.name)}: ${s.ok ? 'ok' + (s.count != null ? `, ${s.count} auctions` : '') : esc(s.error)}</li>`).join('') + '</ul>' : '');
+}
+async function bzPost(body, busy) {
+  $('bzStatus').innerHTML = `<span class="mute">${busy}</span>`;
+  const r = await (await fetch('/api/blizzard', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  $('bzSecret').value = '';
+  if (r.error) $('bzStatus').innerHTML = `<span class="bad">${esc(r.error)}</span>`; else renderBz(r);
+}
+$('bzSave').onclick = () => bzPost({ id: $('bzId').value, secret: $('bzSecret').value }, 'Testing the Blizzard feed, this can take a minute…');
+$('bzClear').onclick = () => bzPost({ clear: true }, 'Removing…');
+let searchTimer, searchSeq = 0, found = [];
+async function doSearch() {
+  const term = $('search').value.trim(), seq = ++searchSeq;
+  if (term.length < 2) { $('results').innerHTML = ''; return; }
+  const r = await (await fetch('/api/search?q=' + encodeURIComponent(term))).json();
+  if (seq !== searchSeq) return;
+  found = r.items || [];
+  $('results').innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>`
+    : found.map((i, n) => `<button onclick="pick(${n})">${esc(i.name)}</button>`).join('') || '<span class="mute">No item with that name.</span>';
+}
+async function pick(n) { const i = found[n]; if (!i) return; $('results').innerHTML = ''; $('search').value = ''; await watch(i.id, i.name); }
+$('search').addEventListener('input', () => { clearTimeout(searchTimer); searchTimer = setTimeout(doSearch, 350); });
+$('search').addEventListener('keydown', (e) => { if (e.key === 'Enter' && found.length) pick(0); });
+(async function start() {
+  try { await loadState(true); } catch { $('status').textContent = 'The app does not answer yet; trying again…'; setTimeout(start, 5000); return; }
+  runScan().catch(() => {}); loadTrades().catch(() => {});
+  setInterval(sync, 5000);
+  setInterval(tick, 60e3);
+  // "possibly expired" depends on the time as well, so the log is checked against the order book every few minutes too
+  setInterval(() => { if (!document.hidden && !pressed) loadTrades().catch(() => {}); }, 3 * 60e3);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(); sync(); } });
+})();
+</script>
+</body>
+</html>

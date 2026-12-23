@@ -1,0 +1,14 @@
+[Unit]
+Description=WoWF Auctioneer (auction house monitor)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+# %h is your home folder. Change both paths if the app is somewhere else.
+WorkingDirectory=%h/wow-auctioneer
+ExecStart=/usr/bin/env node %h/wow-auctioneer/server.js
+Restart=on-failure
+RestartSec=10
+
+[Install]
+WantedBy=default.target
