@@ -1,7 +1,7 @@
 ## Interface: 16001, 16002
 ## Title: WoWF Auction Log
-## Notes: Logs your auction house trades on every character, to paste into the WoWF Auctioneer page. Type /wfc
-## Version: 1.1
+## Notes: Logs your auction house trades on every character and scans prices, to paste into the WoWF Auctioneer page. Type /wfc
+## Version: 1.3
 ## SavedVariables: WoWFItemCheckerDB
 
 Core.lua

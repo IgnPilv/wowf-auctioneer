@@ -1,5 +1,6 @@
 -- WoWF Auction Log: writes down every purchase, listing and cancel at the auction house, and every sale, expiry and
 -- purchase mail when it is collected, on every character of this account. It only listens to what the player does.
+-- The Scan prices button also looks up the current lowest price of the watched and listed items.
 local ADDON, ns = ...
 local AH = C_AuctionHouse
 local HOURS = { 2, 8, 24 }
@@ -180,7 +181,7 @@ local function readMail(index)
   if secret(subject, cash, cod, daysLeft) or (cod or 0) > 0 then return end
   local kind, name, _, bid, buyout, deposit, cut, _, _, _, count = GetInboxInvoiceInfo(index)
   if secret(kind, name, bid, buyout, deposit, cut, count) then return end
-  local m = { sig = table.concat({ tostring(subject), tostring(cash), tostring(items) }, '|'), money = cash or 0 }
+  local m = { subject = tostring(subject), money = cash or 0 }
   if kind == 'seller' then m.kind = 'S'
   elseif kind == 'buyer' then m.kind = 'W'
   elseif not kind then m.kind = subjectKind(subject) end
@@ -198,57 +199,89 @@ local function readInbox()
   for i = 1, GetInboxNumItems() or 0 do out[i] = readMail(i) end
   return out
 end
-local function sigCount(list, sig)
-  local n = 0
-  for _, m in pairs(list) do if m.sig == sig then n = n + 1 end end
-  return n
-end
-
-local function commit(e)
-  if e.done then return end
-  e.done = true
-  local m = e.mail
-  if not (m and m.kind) then return end
-  if m.kind == 'S' then
-    if e.what == 'item' or m.money <= 0 then return end
-    return record('S', num(m.arrived), num(m.count or 1), num(m.bid), num(m.buyout), num(m.deposit), num(m.cut), num(m.money), clean(m.name))
-  end
-  if e.what == 'money' then return end
-  local sums, order = {}, {}
-  for a, it in pairs(m.att) do
-    if e.what == 'all' or a == e.slot then
-      if not sums[it.id] then sums[it.id] = { n = 0, name = it.name }; order[#order + 1] = it.id end
-      sums[it.id].n = sums[it.id].n + it.count
+-- A click on a mail proves nothing: a full bag, or an item you can carry only one of, leaves it in the mailbox. So every
+-- take waits here until the mailbox itself shows that its gold or item is gone, and is dropped if that does not happen.
+local seen, gains, closing, mailbox = {}, {}, nil, false
+local function moneyKey(m) return table.concat({ 'S', m.subject, m.money, tostring(m.bid), tostring(m.count) }, '|') end
+local function itemKey(m, it) return table.concat({ m.kind, m.subject, it.id, it.count }, '|') end
+local function tally(list)
+  local n = {}
+  for _, m in pairs(list) do
+    if m.kind == 'S' then
+      if m.money > 0 then n[moneyKey(m)] = (n[moneyKey(m)] or 0) + 1 end
+    elseif m.kind then
+      for _, it in pairs(m.att) do n[itemKey(m, it)] = (n[itemKey(m, it)] or 0) + 1 end
     end
   end
-  for _, id in ipairs(order) do
-    local s = sums[id]
-    if m.kind == 'W' then record('W', num(m.arrived), num(id), num(s.n), num(m.count), num(m.bid), clean(s.name))
-    else record(m.kind, num(m.arrived), num(id), num(s.n), clean(s.name)) end
-  end
+  return n
 end
--- Every take is queued, also of other mail, so that the game's answers can be matched to them in order.
+local function useGain(amount)
+  for i, g in ipairs(gains) do if g == amount then table.remove(gains, i) return true end end
+end
+local function commit(at)
+  local e = table.remove(takes, at)
+  local m, it = e.mail, e.item
+  if not it then
+    useGain(m.money)
+    return record('S', num(m.arrived), num(m.count or 1), num(m.bid), num(m.buyout), num(m.deposit), num(m.cut), num(m.money), clean(m.name))
+  end
+  for _, o in ipairs(takes) do if o.item and o.item.id == it.id and o.have <= e.have then o.have = o.have + it.count end end
+  if m.kind == 'W' then record('W', num(m.arrived), num(it.id), num(it.count), num(m.count), num(m.bid), clean(it.name))
+  else record(m.kind, num(m.arrived), num(it.id), num(it.count), clean(it.name)) end
+end
+local function have(id) return C_Item.GetItemCount and C_Item.GetItemCount(id) or 0 end
 local function onTake(what, index, slot)
   local m, before = readMail(index), inbox[index]
   if before and before.kind then -- the game may already have cleared the mail when this runs
-    local empty = not (m and m.kind) or (before.kind == 'S' and m.money <= 0) or (slot and before.att[slot] and not m.att[slot])
-    if empty then m = before end
+    slot = slot or 1
+    if not (m and m.kind) or (before.kind == 'S' and m.money <= 0) or (what == 'item' and before.att[slot] and not m.att[slot]) then m = before end
   end
-  takes[#takes + 1] = { what = what, slot = slot or 1, mail = m, at = GetTime(), before = m and sigCount(inbox, m.sig) or 0 }
+  if not (m and m.kind) then return end
+  local function add(item)
+    local key = item and itemKey(m, item) or moneyKey(m)
+    takes[#takes + 1] = { key = key, mail = m, item = item, at = GetTime(), have = item and have(item.id) or 0 }
+  end
+  if m.kind == 'S' then
+    if what ~= 'item' and m.money > 0 then add() end
+  elseif what == 'item' then
+    if m.att[slot or 1] then add(m.att[slot or 1]) end
+  elseif what == 'all' then
+    for a = 1, ATTACHMENTS_MAX_RECEIVE or 16 do if m.att[a] then add(m.att[a]) end end
+  end
 end
-local function answered(success)
-  local e = table.remove(takes, 1)
-  if e and success then commit(e) end
-end
--- No answer came: the mail counts as collected only if it is no longer in the mailbox as it was.
-local function settle(all)
-  for i = #takes, 1, -1 do
-    local e = takes[i]
-    if all or GetTime() - e.at > 5 then
-      table.remove(takes, i)
-      if not e.done and e.mail and e.mail.kind and sigCount(inbox, e.mail.sig) < e.before then commit(e) end
+-- Reads the mailbox again and books as many takes of each kind as have really left it.
+local function mailboxChanged()
+  inbox = readInbox()
+  local now = tally(inbox)
+  for key, before in pairs(seen) do
+    for _ = 1, before - (now[key] or 0) do
+      local pick
+      for i, e in ipairs(takes) do
+        if e.key == key then
+          pick = pick or i
+          local still = false -- prefer a mail that is no longer there over one that failed
+          for _, m in pairs(inbox) do if m.subject == e.mail.subject and math.abs((m.arrived or 0) - e.mail.arrived) <= 1 then still = true end end
+          if not still then pick = i break end
+        end
+      end
+      if pick then commit(pick) end
     end
   end
+  seen = now
+end
+local function settle(all)
+  if all then -- the mailbox is closed: gold or items that did arrive are the only proof left
+    for i = #takes, 1, -1 do
+      local e = takes[i]
+      if e then
+        if e.item and have(e.item.id) - e.have >= e.item.count or not e.item and useGain(e.mail.money) then commit(i) else table.remove(takes, i) end
+      end
+    end
+    wipe(gains)
+    return
+  end
+  mailboxChanged()
+  for i = #takes, 1, -1 do if GetTime() - takes[i].at > 10 then table.remove(takes, i) end end
 end
 
 ---------------------------------------------------------------- what each character has
@@ -334,6 +367,170 @@ end
 function ns.LogCopied(upTo) ns.db.copiedAt, ns.db.copiedSeq = GetServerTime(), upTo end
 function ns.LogNew() return ns.db and ns.db.seq and ns.db.seq - (ns.db.copiedSeq or 0) or 0 end
 
+---------------------------------------------------------------- current prices of the watched and listed items
+-- Started by the player with the Scan prices button. It only searches: it never buys, bids, posts or cancels.
+local BATCH = 100         -- more items than this in one request can disconnect the player
+local ANSWER_TIMEOUT = 10 -- seconds to wait for the auction house to answer
+local READY_TIMEOUT = 30  -- seconds to wait for the game to allow another request
+local scan                -- the scan in progress, or nil
+local ours                -- true while the scan itself searches, so the hooks can tell its searches from others
+
+-- The watched items, copied from the page: WFL1;<id>:<name>;...;END<count>
+function ns.SetWatched(text)
+  local body, count = (text or ''):gsub('[\r\n]', ''):match('^%s*WFL1;(.*);END(%d+)%s*$')
+  if not body then return nil, 'That is not the watched list. Press "Copy watched list" on the page and try again.' end
+  local list = {}
+  for id, name in body:gmatch('(%d+):([^;]*)') do list[#list + 1] = { id = tonumber(id), name = name } end
+  if #list == 0 or #list ~= tonumber(count) then return nil, 'The list is damaged. Copy it again.' end
+  ns.db.watched = list
+  return #list
+end
+-- Watched items first, then what any character still has on auction.
+function ns.ScanItems()
+  local out, seen = {}, {}
+  local function add(id, name)
+    if id and not seen[id] then seen[id] = true; out[#out + 1] = { id = id, name = name } end
+  end
+  for _, w in ipairs(ns.db.watched or {}) do add(w.id, w.name) end
+  local now = GetServerTime()
+  for i = #ns.db.log, 1, -1 do
+    local line = ns.db.log[i]
+    if now - (tonumber(line:match('^%d+:[^:]+:(%d+):')) or now) > 86400 then break end -- no auction runs longer
+    local t, id, hours, name = line:match('^%d+:[^:]+:(%d+):[^:]*:L:[^:]*:(%d+):[^:]*:[^:]*:[^:]*:(%d*):[^:]*:[^:]*:[^:]*:(.*)$')
+    if t and tonumber(t) + (tonumber(hours) or 24) * 3600 > now then add(tonumber(id), name) end
+  end
+  for _, a in ipairs(AH.GetOwnedAuctions and AH.GetOwnedAuctions() or {}) do
+    if a.itemKey and a.status ~= 1 then add(a.itemKey.itemID) end -- 1: sold, waiting for the mail
+  end
+  return out
+end
+function ns.ScanProgress() return scan and scan.done, scan and #scan.items end
+
+-- WFP1;<character>;<house>;<time>;<id>:<lowest price>:<number listed>;...;END<count>
+-- Price 0: nothing listed with a buyout. Both empty: the auction house gave no answer for that item.
+local function finish(problem)
+  local s = scan
+  scan = nil
+  local out, answers = {}, 0
+  for _, it in ipairs(s.items) do
+    local r = s.results[it.id]
+    if r then answers = answers + 1 end
+    out[#out + 1] = r and ('%d:%s:%s'):format(it.id, num(r.price or 0), num(r.price and r.qty or 0)) or it.id .. '::'
+  end
+  local text = answers > 0 and ('WFP1;%s;%s;%s;%s;END%d'):format(clean(UnitName('player')), s.house, num(s.at), table.concat(out, ';'), #out)
+  ns.ScanFinished(text, answers, #out, problem)
+end
+local function send(kind) scan.want, scan.wantSince, scan.awaiting = kind, GetTime(), false end
+local function sorts() return { { sortOrder = Enum.AuctionHouseSortOrder.Price, reverseSort = false } } end
+local function transmit()
+  local kind = scan.want
+  scan.want, scan.awaiting, scan.sentAt = nil, true, GetTime()
+  ours = true
+  local ok, err
+  if kind == 'batch' then
+    local keys = {}
+    for i = scan.from, math.min(scan.from + BATCH - 1, #scan.items) do keys[#keys + 1] = AH.MakeItemKey(scan.items[i].id) end
+    ok, err = pcall(AH.SearchForItemKeys, keys, sorts())
+  elseif kind == 'name' then
+    local it, filters = scan.queue[scan.pos], {}
+    for _, k in ipairs({ 'PoorQuality', 'CommonQuality', 'UncommonQuality', 'RareQuality', 'EpicQuality', 'LegendaryQuality' }) do
+      filters[#filters + 1] = Enum.AuctionHouseFilter and Enum.AuctionHouseFilter[k]
+    end
+    ok, err = pcall(AH.SendBrowseQuery, { searchString = C_Item.GetItemNameByID(it.id) or it.name, minLevel = 0, maxLevel = 0, filters = filters, itemClassFilters = {}, sorts = sorts() })
+  else
+    ok, err = pcall(AH.RequestMoreBrowseResults)
+  end
+  ours = false
+  if not ok then ns.lastError = tostring(err); ns.ScanFailed() end
+end
+-- Takes over the loaded results for the wanted items. An item with random endings has several entries.
+local function collect()
+  local found, any = {}, false
+  for _, r in ipairs(AH.GetBrowseResults() or {}) do
+    any = true
+    local id = r.itemKey and r.itemKey.itemID
+    if id and scan.wanted[id] and not scan.results[id] and (r.totalQuantity or 0) > 0 then
+      local f = found[id] or { qty = 0 }
+      f.qty = f.qty + r.totalQuantity
+      if (r.minPrice or 0) > 0 and (not f.price or r.minPrice < f.price) then f.price = r.minPrice end
+      found[id] = f
+    end
+  end
+  for id, f in pairs(found) do scan.results[id] = f; scan.done = scan.done + 1 end
+  return any
+end
+local function nextName()
+  scan.pos, scan.tries = scan.pos + 1, 0
+  while scan.queue[scan.pos] and (scan.results[scan.queue[scan.pos].id] or not (C_Item.GetItemNameByID(scan.queue[scan.pos].id) or scan.queue[scan.pos].name)) do scan.pos = scan.pos + 1 end
+  if not scan.queue[scan.pos] then return finish() end
+  ns.ScanChanged()
+  send('name')
+end
+-- What the big requests did not return is looked up by name: it may be listed under another version (gear), or not at all.
+local function nextBatch()
+  scan.from, scan.tries = scan.from + BATCH, 0
+  if scan.from <= #scan.items then ns.ScanChanged(); return send('batch') end
+  scan.queue, scan.pos = {}, 0
+  for _, it in ipairs(scan.items) do if not scan.results[it.id] then scan.queue[#scan.queue + 1] = it end end
+  nextName()
+end
+local function answerComplete()
+  local any = collect()
+  if not scan.queue then return nextBatch() end
+  local id = scan.queue[scan.pos].id
+  if not scan.results[id] then
+    -- other items came back: this can be a late answer to an earlier request, so ask once more before saying "none"
+    if any and scan.tries == 0 then scan.tries = 1; return send('name') end
+    if not scan.late then
+      scan.results[id] = {}
+      scan.done = scan.done + 1
+    end
+  end
+  scan.fails = 0
+  nextName()
+end
+function ns.ScanFailed()
+  -- the answer may still come and be taken for the next one, so from here on "nothing listed" is not certain
+  scan.awaiting, scan.late = false, true
+  if scan.tries == 0 then scan.tries = 1; return send(scan.queue and 'name' or 'batch') end
+  if not scan.queue then return nextBatch() end
+  scan.fails = (scan.fails or 0) + 1
+  if scan.fails >= 3 then return finish('The auction house stopped answering.') end
+  nextName()
+end
+function ns.StartScan()
+  if scan or not ns.atAuction then return end
+  local items = ns.ScanItems()
+  if #items == 0 then return false end
+  -- the time of the start, on the game's clock, so it compares with the page's scan times
+  scan = { items = items, wanted = {}, results = {}, done = 0, from = 1 - BATCH, house = ns.logHouse, at = GetServerTime() }
+  for _, it in ipairs(items) do scan.wanted[it.id] = true end
+  nextBatch()
+  return true
+end
+-- The player or another addon searched. Never fight over the results list.
+local function otherSearch()
+  if scan and not ours then finish('Another search stopped the scan.') end
+end
+local function answered()
+  if not (scan and scan.awaiting) then return end
+  scan.awaiting = false
+  if AH.HasFullBrowseResults() then return answerComplete() end
+  if scan.queue then -- one name can match many items; stop as soon as ours is there
+    for _, r in ipairs(AH.GetBrowseResults() or {}) do
+      if r.itemKey and r.itemKey.itemID == scan.queue[scan.pos].id then return answerComplete() end
+    end
+  end
+  send('more')
+end
+local function scanTick()
+  local now = GetTime()
+  if scan.want then
+    if AH.IsThrottledMessageSystemReady() then transmit()
+    elseif now - scan.wantSince > READY_TIMEOUT then finish('The auction house is busy.') end
+  elseif scan.awaiting and now - scan.sentAt > ANSWER_TIMEOUT then ns.ScanFailed() end
+end
+
 ---------------------------------------------------------------- wiring
 local function hook(t, name, fn)
   local target = t or _G
@@ -366,6 +563,7 @@ function on.ADDON_LOADED(name)
   hook(AH, 'PostCommodity', function(l, d, q, unit) onPost(true, false, l, d, q, unit) end)
   hook(AH, 'ConfirmPostCommodity', function(l, d, q, unit) onPost(true, true, l, d, q, unit) end)
   hook(AH, 'CancelAuction', onCancel)
+  for _, fn in ipairs({ 'SendBrowseQuery', 'SearchForItemKeys', 'SearchForFavorites' }) do hook(AH, fn, otherSearch) end
   hook(nil, 'TakeInboxMoney', function(i) onTake('money', i) end)
   hook(nil, 'TakeInboxItem', function(i, a) onTake('item', i, a) end)
   hook(nil, 'AutoLootMailItem', function(i) onTake('all', i) end)
@@ -380,23 +578,25 @@ function on.PLAYER_MONEY()
   local d = now - (money or now)
   money = now
   if d < 0 then return goldSpent(-d) end
-  for _, e in ipairs(takes) do
-    if not e.done and e.mail and e.mail.kind == 'S' and e.mail.money == d and e.what ~= 'item' then return commit(e) end
-  end
+  for _, e in ipairs(takes) do if not e.item and e.mail.money == d then gains[#gains + 1] = d return end end
 end
-function on.AUCTION_HOUSE_SHOW() ns.logHouse = detectHouse(); money = GetMoney(); if ns.ShowButton then ns.ShowButton(AuctionHouseFrame) end end
+function on.AUCTION_HOUSE_SHOW() ns.logHouse, ns.atAuction = detectHouse(), true; money = GetMoney(); if ns.ShowButton then ns.ShowButton(AuctionHouseFrame) end end
+function on.AUCTION_HOUSE_CLOSED() ns.atAuction = false; if scan then finish('The auction house was closed.') end end
+on.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = answered
+on.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = answered
+function on.AUCTION_HOUSE_BROWSE_FAILURE() if scan and scan.awaiting then ns.ScanFailed() end end
+on.AUCTION_HOUSE_THROTTLED_MESSAGE_DROPPED = on.AUCTION_HOUSE_BROWSE_FAILURE
 on.AUCTION_HOUSE_PURCHASE_COMPLETED = purchaseCompleted
 function on.COMMODITY_PRICE_UPDATED(_, total) if cp and not secret(total) then cp.total = total end end
 on.COMMODITY_PURCHASE_SUCCEEDED = commodityBought
 function on.COMMODITY_PURCHASE_FAILED() cp = nil end
 on.AUCTION_HOUSE_AUCTION_CREATED = auctionCreated
 on.AUCTION_CANCELED = canceled
-function on.MAIL_SHOW() money = GetMoney(); wipe(takes); inbox = readInbox(); if ns.ShowButton then ns.ShowButton(MailFrame) end end
-function on.MAIL_INBOX_UPDATE() inbox = readInbox(); stale.mail = true end
-function on.MAIL_SUCCESS() answered(true) end
-function on.MAIL_FAILED() answered(false) end
+function on.MAIL_SHOW() money = GetMoney(); if closing then settle(true) end; closing, mailbox = nil, true; wipe(takes); wipe(gains); inbox = readInbox(); seen = tally(inbox); if ns.ShowButton then ns.ShowButton(MailFrame) end end
+function on.MAIL_INBOX_UPDATE() if mailbox then mailboxChanged(); stale.mail = true end end
 function on.MAIL_CLOSED()
-  settle(true)
+  if mailbox then closing = GetTime() end -- the last gold or item may still be arriving
+  mailbox = false
   stale.mail = nil -- the mailbox can no longer be read
 end
 function on.PLAYER_LOGOUT()
@@ -411,6 +611,10 @@ for event in pairs(on) do pcall(f.RegisterEvent, f, event) end
 
 local wait, stockWait = 0, 0
 f:SetScript('OnUpdate', function(_, dt)
+  if scan then
+    local ok, err = pcall(scanTick)
+    if not ok then ns.lastError = tostring(err); scan = nil; ns.ScanChanged() end
+  end
   wait = wait + dt
   if wait < 0.5 then return end
   wait = 0
@@ -418,7 +622,9 @@ f:SetScript('OnUpdate', function(_, dt)
   while posts[1] and (complete(posts[1]) and now - posts[1].last > 2 or now - posts[1].last > 20) do finishPost(1) end
   for i = #buys, 1, -1 do if now - buys[i].at > 60 then table.remove(buys, i) end end
   for i = #cancels, 1, -1 do if now - cancels[i].at > 60 then table.remove(cancels, i) end end
-  if #takes > 0 then settle(false) end
+  if closing then
+    if now - closing > 2 then closing = nil; settle(true) end
+  elseif #takes > 0 then settle(false) end
   stockWait = stockWait + 1
   if stockWait >= 2 and next(stale) then -- at most once a second
     stockWait = 0
