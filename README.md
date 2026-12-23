@@ -304,6 +304,7 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | "cannot be read" when starting | There is a typing mistake in that file, often a missing comma or quote. |
 | The page says a profile is still starting | Wait a moment. If it stays, look for an error in the terminal. |
 | The addon is not listed in game | The path must end in `AddOns/WoWFItemChecker/WoWFItemChecker.toc`, without an extra folder in between. |
+| An item is logged as expired although you did not collect it | A known fault of addon 1.1 when a mail cannot be taken, for example because you can carry only one of the item. Undo the paste, or correct the trade by hand. |
 | A sale is missing after pasting | Collect its mail in game, then copy and paste again. |
 
 ## Files
