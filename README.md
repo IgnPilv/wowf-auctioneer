@@ -1,5 +1,3 @@
-<p align="center"><img src="docs/wow-forever-logo.png" alt="World of Warcraft: Forever logo" width="280"></p>
-
 # WoWF Auctioneer
 
 A web page you run on your own computer that watches the World of Warcraft: Forever auction houses, shows what is worth
@@ -286,6 +284,8 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 
 ## Credits and terms
 
+- The app and addon code is under the [MIT license](LICENSE). The license does not cover the item lists
+  (`lists.json`, `writ-turnins.json`), the market data or Blizzard's game content.
 - Prices, history and recipes: [Umbral Market](https://umbralmarket.com/forever). Their
   [rules](https://umbralmarket.com/forever/developers) ask for a visible "Data by Umbral Market" link, which is at the
   bottom of the app's page. Keep it there, and do not resell the data.
@@ -294,5 +294,4 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
   Crate list: guides on wow-professions.com and method.gg.
 - This is a non-commercial fan project. It is not affiliated with or endorsed by Blizzard Entertainment.
 - World of Warcraft® and Blizzard Entertainment® are trademarks or registered trademarks of Blizzard Entertainment,
-  Inc., in the U.S. and/or other countries. The World of Warcraft: Forever logo, the item icons in the pictures and
-  other game content belong to Blizzard and are not covered by any license given for this project.
+  Inc., in the U.S. and/or other countries. The item icons in the pictures and other game content belong to Blizzard.

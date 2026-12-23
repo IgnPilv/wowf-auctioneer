@@ -1,6 +1,7 @@
 {
   "name": "wowf-auctioneer",
   "version": "1.0.0",
+  "license": "MIT",
   "private": true,
   "description": "Self-hosted auction house monitor and trade log for WoW Forever",
   "scripts": { "start": "node server.js" },
