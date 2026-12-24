@@ -43,15 +43,17 @@ local function showCopy(result, label, copied, isScan)
   copy.box:HighlightText()
 end
 
-function ns.OpenLog(everything)
+local function openLog(everything)
   local result, n, upTo = ns.LogText(everything)
   if not result then return print('WoWF Auction Log: nothing recorded yet.') end
-  showCopy(result, ('%d log entries and what your characters have. Press Ctrl+C now, then Ctrl+V anywhere on the WoWF Auctioneer page.'):format(n), function()
+  showCopy(result, ('%d log entries and what your characters have and sold. Press Ctrl+C now, then Ctrl+V anywhere on the WoWF Auctioneer page.'):format(n), function()
     ns.LogCopied(upTo)
     ns.LogChanged()
     print('WoWF Auction Log: copied. Now press Ctrl+V on the page.')
   end)
 end
+
+function ns.OpenLog(everything) ns.WithSold(function() openLog(everything) end) end
 
 ---------------------------------------------------------------- price scan
 function ns.OpenPaste()

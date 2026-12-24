@@ -349,8 +349,52 @@ local function stockLines(out)
   end
 end
 
+---------------------------------------------------------------- sold auctions whose gold is still on its way
+-- The game lists them under My Auctions until the mail comes, about an hour later. The list is asked for when the auction
+-- house opens and again before the log is copied; it is kept per character and auction house, with the time it was read.
+local ownedAt, afterOwned, askOwned = 0, nil, nil
+local function saveSold()
+  ownedAt = GetTime()
+  local who, now, sold = UnitName('player'), GetServerTime(), {}
+  if not (ns.atAuction and who) or secret(who) then return end
+  for _, a in ipairs(AH.GetOwnedAuctions() or {}) do
+    if a.itemKey and not secret(a.status, a.quantity, a.buyoutAmount, a.bidAmount, a.timeLeftSeconds) and a.status == Enum.AuctionStatus.Sold then
+      local amount = (a.buyoutAmount or 0) > 0 and a.buyoutAmount or a.bidAmount
+      if amount then sold[#sold + 1] = { a.itemKey.itemID, a.quantity or 1, amount, now + (a.timeLeftSeconds or 3600), a.auctionID } end
+    end
+  end
+  ns.db.sold[who] = ns.db.sold[who] or {}
+  ns.db.sold[who][ns.logHouse] = { at = now, items = sold }
+end
+local function ownedReady()
+  local fn = afterOwned
+  afterOwned, askOwned = nil, nil
+  if fn then fn() end
+end
+-- Calls fn once the list is fresh, or after 2 seconds without an answer.
+function ns.WithSold(fn)
+  if not ns.atAuction or GetTime() - ownedAt < 5 or ns.ScanProgress() then return fn() end
+  afterOwned, askOwned = fn, { now = true, till = GetTime() + 2 }
+end
+local function soldTick()
+  if askOwned.now and AH.IsThrottledMessageSystemReady() and not ns.ScanProgress() then
+    askOwned.now = false
+    AH.QueryOwnedAuctions({})
+  elseif GetTime() > askOwned.till then ownedReady() end
+end
+-- P:<character>:<house>:<read at>:<item>=<number>/<incoming amount>/<gold arrives at>/<auction>,...
+local function soldLines(out)
+  for who, houses in pairs(ns.db.sold) do
+    for house, s in pairs(houses) do
+      local items = {}
+      for _, x in ipairs(s.items) do items[#items + 1] = ('%s=%s/%s/%s/%s'):format(num(x[1]), num(x[2]), num(x[3]), num(x[4]), num(x[5])) end
+      out[#out + 1] = table.concat({ 'P', (clean(who):gsub(':', ' ')), house, num(s.at), table.concat(items, ',') }, ':')
+    end
+  end
+end
+
 ---------------------------------------------------------------- the text for the page
--- WFA1;<time the log started>;<event>;...;<what each character has>;...;END<count>
+-- WFA1;<time the log started>;<event>;...;<what each character has>;...;<sold, gold on its way>;...;END<count>
 function ns.LogText(everything)
   local db, out = ns.db, {}
   local from = not everything and db.copiedAt and db.copiedAt - OVERLAP or 0
@@ -361,6 +405,7 @@ function ns.LogText(everything)
   local events = #out
   if stale.bags then pcall(refreshStock) end
   stockLines(out)
+  soldLines(out)
   if #out == 0 then return end
   return ('WFA1;%s;%s;END%d'):format(num(db.logStart), table.concat(out, ';'), #out), events, db.seq
 end
@@ -550,7 +595,7 @@ function on.ADDON_LOADED(name)
   local db = WoWFItemCheckerDB
   db.list = nil -- left over from the price check of version 0.2
   db.log, db.seq, db.logStart = db.log or {}, db.seq or 0, db.logStart or GetServerTime()
-  db.stock = db.stock or {}
+  db.stock, db.sold = db.stock or {}, db.sold or {}
   ns.db = db
   -- a new session name each time, so ids stay unique even if a crash lost the last events
   session, counter = base36(GetServerTime()) .. base36(math.random(0, 1295)), 0
@@ -580,8 +625,9 @@ function on.PLAYER_MONEY()
   if d < 0 then return goldSpent(-d) end
   for _, e in ipairs(takes) do if not e.item and e.mail.money == d then gains[#gains + 1] = d return end end
 end
-function on.AUCTION_HOUSE_SHOW() ns.logHouse, ns.atAuction = detectHouse(), true; money = GetMoney(); if ns.ShowButton then ns.ShowButton(AuctionHouseFrame) end end
-function on.AUCTION_HOUSE_CLOSED() ns.atAuction = false; if scan then finish('The auction house was closed.') end end
+function on.AUCTION_HOUSE_SHOW() ns.logHouse, ns.atAuction = detectHouse(), true; ownedAt, askOwned = 0, { now = true, till = GetTime() + 30 }; money = GetMoney(); if ns.ShowButton then ns.ShowButton(AuctionHouseFrame) end end
+function on.OWNED_AUCTIONS_UPDATED() if AH.HasFullOwnedAuctionResults() then saveSold(); ownedReady() end end
+function on.AUCTION_HOUSE_CLOSED() ns.atAuction = false; ownedReady(); if scan then finish('The auction house was closed.') end end
 on.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = answered
 on.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = answered
 function on.AUCTION_HOUSE_BROWSE_FAILURE() if scan and scan.awaiting then ns.ScanFailed() end end
@@ -614,6 +660,10 @@ f:SetScript('OnUpdate', function(_, dt)
   if scan then
     local ok, err = pcall(scanTick)
     if not ok then ns.lastError = tostring(err); scan = nil; ns.ScanChanged() end
+  end
+  if askOwned then
+    local ok, err = pcall(soldTick)
+    if not ok then ns.lastError = tostring(err); ownedReady() end
   end
   wait = wait + dt
   if wait < 0.5 then return end
