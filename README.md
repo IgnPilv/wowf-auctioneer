@@ -40,6 +40,7 @@ undercut. Open an item for its price history, order book and your own position.
 
 Prices marked "live" were read in game a moment ago with the [addon](#get-live-prices).
 
+A "Reverse" label marks items that earn more the other way round: bought on the house you usually sell on.
 "Profit so far" shows what your own sales of each item have made. Click a column heading to sort by it, again to reverse,
 and a third time to return to the order you dragged the items into.
 
@@ -53,6 +54,9 @@ The scanner compares every item on both houses and ranks the ones that stay prof
 good right now. It also covers Barrens Merchant's Favor crates, Craftsman's Writs, tailoring crafts, and items cheap
 enough to buy out and relist.
 
+The flip index also takes off the deposits you would lose on failed auctions, and marks down items that are listed
+again and again but never sell. Hover over a score to see its parts.
+
 ![The scanner, with items ranked by how reliably they can be flipped](docs/screenshots/scanner.png)
 
 ### Know when to buy and sell
@@ -65,6 +69,9 @@ Finds the cheapest and dearest weekdays and hours, for the whole market and for 
 
 Shows what you have earned, what is still on sale, the deposits you could lose, and which auctions are worth
 relisting. Type trades in by hand, or let the [addon](#in-game-addon) write them down for you.
+
+Sold something, but the gold is still on its way? With the addon, "Profit on its way" shows how much and when it arrives.
+It is added to "Profit so far" once you collect the mail.
 
 "Recent activity" lists the last 14 days, with a search by item, character or auction house that adds up what it finds.
 
@@ -210,6 +217,9 @@ The first time a character turns up, the page asks which profile it belongs to. 
 by themselves, whichever one you have open. Change it under **All profiles**. The log does not name the realm, so two
 characters with the same name end up in one profile.
 
+Copy the log at the auction house to also see what has sold but not been paid out yet. The game only shows this for the
+auction house you are at.
+
 To have your bank counted, open it once in game. Pasting the same log twice is safe, and the latest paste can be undone.
 
 ### Get live prices
@@ -298,7 +308,8 @@ Stop the app, then:
 - **Without Git:** download the ZIP again and copy its files over the old ones.
 
 Start the app again and reload the page. Your `config.json` and `profiles` are not touched. If the addon changed, copy its
-folder into AddOns again; the game keeps your log.
+folder into AddOns again; the game keeps your log. Always update the app first: an older page cannot read the log of a
+newer addon.
 
 **Coming from the first version, without profiles?** Make a backup, then start the app with `node gateway.js` instead of
 `node server.js`, also in your scheduled task or service. It moves your settings and trades into the profile they fit.

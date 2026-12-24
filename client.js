@@ -33,7 +33,7 @@
     const box = document.getElementById('logMsg');
     if (!keep) box.textContent = '';
     for (const [id, r] of others) {
-      const what = r.error || (r.fresh ? Object.entries(r.done).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ') || 'no changes' : r.counted ? 'inventory updated' : 'nothing new');
+      const what = r.error || (r.fresh ? Object.entries(r.done).filter(([, n]) => n).map(([k, n]) => `${n} ${k}`).join(', ') || 'no changes' : r.counted ? 'inventory and incoming gold updated' : 'nothing new');
       const line = el('div', { className: 'routed' }, el('b', { textContent: `Added to ${P[id].name}` }), ` because ${r.who.join(', ')} plays there: ${what}. `, el('a', { href: `/?profile=${id}`, textContent: `Open ${P[id].name}` }));
       line.style.cssText = `border-left:4px solid ${P[id].color};padding:6px 10px;margin-top:6px;color:var(--ink);font-size:14px`;
       if (r.importId) {

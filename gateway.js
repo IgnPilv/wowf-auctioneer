@@ -73,14 +73,14 @@ async function routeNow(text) {
   const by = new Map(), lines = m[2].split(';');
   if (lines.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
   for (const l of lines) {
-    const p = l.split(':'), who = p[0] === 'I' ? p[1] : p[3];
+    const p = l.split(':'), who = p[0] === 'I' || p[0] === 'P' ? p[1] : p[3]; // I and P: what a character has, and has sold
     if (!who) return { error: 'The log is damaged. Copy it again from the addon.' };
     if (!by.has(who)) by.set(who, []);
     by.get(who).push(l);
   }
   const needs = [...by.keys()].filter((c) => !Object.hasOwn(meta.chars, c));
   if (needs.length) return { needs };
-  const parts = {}, seqs = lines.filter((l) => !l.startsWith('I:')).map((l) => +l.split(':')[0]);
+  const parts = {}, seqs = lines.filter((l) => !/^[IP]:/.test(l)).map((l) => +l.split(':')[0]);
   for (const [who, l] of by) { const x = (parts[meta.chars[who]] ||= { who: [], lines: [] }); x.who.push(who); x.lines.push(...l); }
   for (const id of Object.keys(parts)) await call(id, '/api/version'); // all of them answer, or nothing is added
   const results = {};
@@ -111,7 +111,7 @@ async function totals() {
       const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : 0;
       if (t.status === 'sold') { f.done += net; f.nSold++; }
       else if (t.status === 'expired' || t.status === 'cancelled') { f.done -= t.deposit || 0; f.nFail++; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
-      else if (t.status === 'listed') { f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
+      else if (t.status === 'listed') { if (!t.pending) f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
       else f.stock += (t.buy_price || 0) * q;
     }
     return f;

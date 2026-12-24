@@ -449,6 +449,10 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
   const own = bzStats((await homeHk(sell, region, set)).hk, 168); // tracked sales on the sell house, last 7 days
   const ownB = bzStats((await homeHk(buy, region, set)).hk, 168); // and on the buy house
   const perDay = (st, id) => (st.hours >= 1 ? (st.byId.get(id)?.sold || 0) / (st.hours / 24) : null);
+  // Deposits: gear (sold as single pieces) costs 5x the plain rate on neutral. Measured from the addon's log: 0.25 / 1 / 3 x vendor
+  // price for 2 / 8 / 24 h, against 0.05 / 0.2 / 0.6 for goods sold by the unit. No measurement for gear on the other houses.
+  const vp = vendorMap(), gear = new Set(db.prepare('SELECT item_id FROM bz_live GROUP BY item_id HAVING MAX(kind) = 0').all().map((x) => x.item_id));
+  const depOf = (id, hours) => { const v = vp.get(id); return v == null ? null : Math.max(1, Math.round(v * depositRate(sell, hours) * (sell === 'neutral' && gear.has(id) ? 5 : 1))); };
   const lists = loadLists();
   const listIds = new Set(lists.flatMap((l) => l.items.map((i) => i.id)));
   const out = [];
@@ -492,6 +496,10 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
     const mean = sellPrices.reduce((a, v) => a + v, 0) / (sellPrices.length || 1);
     const cv = sellPrices.length > 1 ? Math.sqrt(sellPrices.reduce((a, v) => a + (v - mean) ** 2, 0) / sellPrices.length) / mean : 1;
     const recent = median(sellPrices.slice(-3)), whole = median(sellPrices);
+    const sold = own.byId.get(id)?.sold || 0, failed = own.byId.get(id)?.expired || 0;
+    // Deposits lost before one sells: failed auctions per sale x the 2-hour deposit, the cheapest way to keep it listed.
+    // null = not known (no vendor price, or less than a day of tracked sales).
+    const dep2 = depOf(id, 2), lostDep = dep2 == null || own.hours < 24 ? null : Math.round(dep2 * failed / Math.max(sold, 0.5));
     const parts = {
       reliable: persistence * coverage,                        // share of days the flip paid
       downside: c01(worst / 0.3),                              // still 30% on a bad day = full marks
@@ -501,16 +509,19 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
         c01((recent / whole - 0.7) / 0.3) +                    //   sell price sliding over the last 3 days
         (1 - c01(sl.qty / (Math.max(spd, 0.1) * 3)))) / 3,     //   more stock listed than 3 days of sales
       // with a day or more of tracked sales on the sell house, use those (2 a day = full marks) instead of the region figure
-      liquid: own.hours >= 24 ? c01(((own.byId.get(id)?.sold || 0) / (own.hours / 24)) / 2) : c01(spd / 5),
+      // and count how many of the auctions that ended did sell (half or more = full marks), as the other half of this part
+      liquid: own.hours >= 24 ? (c01((sold / (own.hours / 24)) / 2) + (sold + failed ? c01(sold / (sold + failed) / 0.5) : 0)) / 2 : c01(spd / 5),
       profit: c01((medNet || 0) / 100000),                     // 10g median net per unit = full marks
     };
     let flip = 100 * (0.25 * parts.reliable + 0.2 * parts.downside + 0.15 * parts.steady + 0.2 * parts.undercut + 0.1 * parts.liquid + 0.1 * parts.profit);
     if (margin < minMargin) flip *= 0.5; // not profitable at this scan
+    if (own.hours >= 24 && !sold && failed >= 3) flip *= 0.5; // listed again and again on the sell house, never sold
+    if (lostDep != null && medNet > 0) flip *= c01((medNet - lostDep) / medNet); // only the profit left after lost deposits counts
     for (const k in parts) parts[k] = Math.round(parts[k] * 100);
     out.push({
       id, name: b.name, q: b.q, buyLive: b.live || null, sellLive: sl.live || null, buyMin: b.minp, buyQty: b.qty, buyN: b.n, sellMin: sl.minp, sellQty: sl.qty, sellN: sl.n,
       net: Math.round(net), margin, medMargin, medNet: medNet == null ? null : Math.round(medNet),
-      good, both, windowDays: window.length, sellDays, spd, avgSale: b.avgSale || null, cls, score, flip: Math.round(flip), parts,
+      good, both, windowDays: window.length, sellDays, spd, avgSale: b.avgSale || null, cls, score, flip: Math.round(flip), parts, lostDep,
       hGood: hourly.byId.get(id)?.good ?? 0, hBoth: hourly.byId.get(id)?.both ?? 0,
       oSold: own.byId.get(id)?.sold || 0, oCancelled: own.byId.get(id)?.cancelled || 0, oExpired: own.byId.get(id)?.expired || 0,
       oSoldDay: perDay(own, id), bSold: ownB.byId.get(id)?.sold || 0, bSoldDay: perDay(ownB, id),
@@ -532,8 +543,8 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
     });
   }
   // What a vendor pays, and the deposit a 24-hour auction on the sell house costs.
-  const vp = vendorMap(), rate24 = depositRate(sell, 24);
-  for (const o of out) { o.vendor = vp.get(o.id) ?? null; o.dep24 = o.vendor == null ? null : Math.max(1, Math.round(o.vendor * rate24)); }
+  const rate24 = depositRate(sell, 24);
+  for (const o of out) { o.vendor = vp.get(o.id) ?? null; o.dep24 = depOf(o.id, 24); }
   return {
     vendorFill: { ...vendorFill }, depRate24: rate24,
     lists, ownHours: own.hours, ownBuyHours: ownB.hours,
@@ -899,6 +910,7 @@ async function listTrades() {
   const rev = `${BOOT}.${tradesRev}`; // taken before reading, so a change made meanwhile is noticed by the next check
   const rows = db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' ORDER BY id DESC").all();
   const kept = db.prepare(`SELECT id, item_id, item, qty, buy_price, status, closed FROM trades WHERE ${KEPT} ORDER BY closed DESC, id DESC`).all();
+  const pending = pendingSales(rows);
   const back = {}; // current prices per fallback house
   const vend = new Map(); // what a vendor pays for one, per item
   for (const t of rows) { const k = vendorKey(t.item_id, t.item); if (!vend.has(k)) vend.set(k, await vendorSell(t.item_id, t.item).catch(() => null)); }
@@ -948,7 +960,7 @@ async function listTrades() {
   const atPrice = new Map();
   for (const t of rows) {
     t.maybeSold = false; t.maybeExpired = false;
-    if (t.status !== 'listed' || t.onBook == null || !t.bookScan || (t.listed_at || t.created) > t.bookScan * 1000) continue;
+    if (t.status !== 'listed' || t.pending || t.onBook == null || !t.bookScan || (t.listed_at || t.created) > t.bookScan * 1000) continue;
     const k = `${t.sell_house}:${t.item_id}:${t.list_price}`;
     (atPrice.get(k) || atPrice.set(k, []).get(k)).push(t);
   }
@@ -979,7 +991,7 @@ async function listTrades() {
   // the lowest price of each of those items on both houses, to compare where to sell
   const houseNow = {};
   for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
-  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, kept, stock, sellHouse: cfg.sell, sellNow, rev };
+  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, kept, stock, sellHouse: cfg.sell, sellNow, rev };
 }
 
 // ---------- trade log from the game ----------
@@ -988,7 +1000,9 @@ async function listTrades() {
 // certainty is kept as "open" and reported, never guessed. Each import can be undone while its rows are unchanged.
 db.exec(`CREATE TABLE IF NOT EXISTS ah_events(uid TEXT PRIMARY KEY, seq INTEGER, t INTEGER, who TEXT, kind TEXT, data TEXT, import_id INTEGER, result TEXT, note TEXT, rows TEXT);
 CREATE TABLE IF NOT EXISTS ah_imports(id INTEGER PRIMARY KEY, t INTEGER, log_start INTEGER, changed TEXT, inserted TEXT, after TEXT, undone INTEGER);
-CREATE TABLE IF NOT EXISTS ah_stock(who TEXT PRIMARY KEY, bags_t INTEGER, bank_t INTEGER, mail_t INTEGER, items TEXT)`); // what each character has, as last seen by the addon
+CREATE TABLE IF NOT EXISTS ah_stock(who TEXT PRIMARY KEY, bags_t INTEGER, bank_t INTEGER, mail_t INTEGER, items TEXT);
+CREATE TABLE IF NOT EXISTS ah_pending(who TEXT, house TEXT, auction INTEGER, item_id INTEGER, qty INTEGER, amount INTEGER, due INTEGER);
+CREATE TABLE IF NOT EXISTS ah_pending_seen(who TEXT, house TEXT, t INTEGER, PRIMARY KEY(who, house))`); // what each character has, and what it sold with the gold still on its way, as last seen by the addon
 const AH_FIELDS = {
   B: ['house', '#item_id', '#qty', '#total'], L: ['house', '#item_id', '#qty', '#unit', '#bid', '#hours', '#quote', '#charged', 'auctions'],
   C: ['house', '#auction', '#item_id', '#qty', '#price', '#cost'], S: ['#arrived', '#qty', '#bid', '#buyout', '#deposit', '#cut', '#money'],
@@ -997,12 +1011,18 @@ const AH_FIELDS = {
 function parseAhLog(text) {
   const m = /^WFA1;(\d{9,11});(.*);END(\d+)$/.exec(String(text || '').replace(/[\r\n]+/g, '').trim());
   if (!m) return { error: 'That is not a complete log from the addon. Press Copy log in game and copy it again.' };
-  const events = [], stock = [];
+  const events = [], stock = [], pending = [];
   for (const line of m[2].split(';')) {
     if (line.startsWith('I:')) { // I:<character>:<bags, bank, mailbox read at>:<item>=<bags>/<bank>/<mailbox>,...
       const x = /^I:([^:]{1,60}):(\d{0,11}):(\d{0,11}):(\d{0,11}):((?:\d{1,9}=\d{1,7}\/\d{1,7}\/\d{1,7}(?:,|$))*)$/.exec(line);
       if (!x) return { error: 'The log is damaged. Copy it again from the addon.' };
       stock.push({ who: x[1], at: [+x[2], +x[3], +x[4]], items: Object.fromEntries(x[5].split(',').filter(Boolean).map((i) => { const [id, n] = i.split('='); return [id, n.split('/').map(Number)]; })) });
+      continue;
+    }
+    if (line.startsWith('P:')) { // P:<character>:<house>:<read at>:<item>=<number>/<incoming amount>/<gold arrives at>/<auction>,...
+      const x = /^P:([^:]{1,60}):(horde|alliance|neutral):(\d{9,11}):((?:\d{1,9}=\d{1,7}\/\d{1,12}\/\d{9,11}\/\d{0,14}(?:,|$))*)$/.exec(line);
+      if (!x) return { error: 'The log is damaged. Copy it again from the addon.' };
+      pending.push({ who: x[1], house: x[2], at: +x[3], items: x[4].split(',').filter(Boolean).map((i) => { const [id, qty, amount, due, auction] = i.split(/[=/]/).map(Number); return { id, qty, amount, due, auction }; }) });
       continue;
     }
     const p = line.split(':'), kind = p[4], F = AH_FIELDS[kind];
@@ -1017,8 +1037,8 @@ function parseAhLog(text) {
     e.name = p.slice(5 + F.length).join(':').trim().slice(0, 80); // a name can contain a colon
     events.push(e);
   }
-  if (events.length + stock.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
-  return { start: +m[1], events, stock };
+  if (events.length + stock.length + pending.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
+  return { start: +m[1], events, stock, pending };
 }
 // An amount shared over n units so that the parts add up exactly.
 const share = (total, n) => Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0));
@@ -1045,10 +1065,56 @@ function saveStock(stock) {
   return changed;
 }
 
+// ---------- sold, gold still on its way ----------
+// The game shows a sold auction for about an hour, until its mail comes. Those are kept apart from the trade log: a trade
+// only counts as sold once its mail is collected. The newest list of each character and house replaces the one before,
+// except for sales whose gold was due by then: they have left the game's list and wait in the mailbox.
+function savePending(lists) {
+  let changed = 0;
+  for (const p of lists) {
+    if (p.at <= (db.prepare('SELECT t FROM ah_pending_seen WHERE who = ? AND house = ?').get(p.who, p.house)?.t || 0)) continue;
+    db.prepare('INSERT OR REPLACE INTO ah_pending_seen VALUES(?,?,?)').run(p.who, p.house, p.at);
+    db.prepare('DELETE FROM ah_pending WHERE who = ? AND house = ? AND (due > ? OR due < ?)').run(p.who, p.house, p.at, p.at - 31 * 86400); // mail is kept for 30 days
+    for (const i of p.items) {
+      // one that was due just about now can be in both lists
+      const twin = db.prepare('SELECT rowid AS r FROM ah_pending WHERE who = ? AND house = ? AND auction = ? AND item_id = ? AND qty = ? AND amount = ? AND due <= ? AND ABS(due - ?) < 180').get(p.who, p.house, i.auction, i.id, i.qty, i.amount, p.at, i.due);
+      if (twin) db.prepare('DELETE FROM ah_pending WHERE rowid = ?').run(twin.r);
+      db.prepare('INSERT INTO ah_pending VALUES(?,?,?,?,?,?,?)').run(p.who, p.house, i.auction, i.id, i.qty, i.amount, i.due);
+    }
+    changed++;
+  }
+  if (changed) tradesRev++;
+  return changed;
+}
+// The sales whose mail has not come into the trade log yet, soonest first. Marks the listed rows they belong to with the
+// time the gold arrives (r.pending). One mail, or one row marked as sold by hand, settles one sale.
+function pendingSales(rows) {
+  const list = db.prepare('SELECT * FROM ah_pending ORDER BY due, rowid').all();
+  if (!list.length) return [];
+  const mails = db.prepare("SELECT who, data, rows FROM ah_events WHERE kind = 'S'").all().map((r) => ({ who: r.who, ...JSON.parse(r.data), rows: JSON.parse(r.rows || '[]') })).sort((a, b) => a.arrived - b.arrived);
+  const byMail = new Set(mails.flatMap((m) => m.rows)), used = new Set(), out = [];
+  for (const p of list) {
+    const own = rows.filter((r) => r.item_id === p.item_id), prices = new Set(own.map((r) => r.list_price));
+    const name = own[0]?.item || db.prepare('SELECT name FROM items WHERE id = ?').get(p.item_id)?.name || `Item ${p.item_id}`;
+    // the game gives the price of one for goods sold by the unit; should it be the sum, the trade log tells
+    const unit = !prices.has(p.amount) && prices.has(p.amount / p.qty) ? p.amount / p.qty : p.amount;
+    const mail = mails.find((m) => !used.has(m) && m.who === p.who && m.name.toLowerCase() === name.toLowerCase() && (m.qty || 1) === p.qty && m.bid === unit * p.qty && m.arrived >= p.due - 600);
+    if (mail) { used.add(mail); continue; }
+    const take = (from) => { const got = []; let n = 0; for (const r of from) if (!used.has(r) && r.list_price === unit && r.sell_house === p.house && n + (r.qty || 1) <= p.qty) { got.push(r); n += r.qty || 1; } return n === p.qty ? got : []; };
+    const hand = take(own.filter((r) => r.status === 'sold' && !byMail.has(r.id) && r.closed >= (p.due - 3900) * 1000));
+    if (hand.length) { hand.forEach((r) => used.add(r)); continue; }
+    const mine = take(own.filter((r) => r.status === 'listed' && (r.listed_at || r.created) <= p.due * 1000).sort((a, b) => (b.auction_id === p.auction) - (a.auction_id === p.auction) || (a.listed_at || a.created) - (b.listed_at || b.created) || a.id - b.id));
+    mine.forEach((r) => { used.add(r); r.pending = p.due; });
+    const net = Math.round(unit * p.qty * (1 - (cfg.cuts[p.house] ?? 0.05)));
+    out.push({ item_id: p.item_id, item: name, qty: p.qty, unit, house: p.house, who: p.who, due: p.due, net, profit: mine.length && mine.every((r) => r.buy_price != null) ? net - mine.reduce((a, r) => a + r.buy_price * (r.qty || 1), 0) : null });
+  }
+  return out;
+}
+
 async function importAhLog(text) {
   const p = parseAhLog(text);
   if (p.error) return p;
-  const counted = saveStock(p.stock);
+  const counted = saveStock(p.stock) + savePending(p.pending);
   const known = db.prepare('SELECT 1 FROM ah_events WHERE uid = ?');
   const fresh = p.events.filter((e, i) => !known.get(e.uid) && p.events.findIndex((x) => x.uid === e.uid) === i).sort((a, b) => a.seq - b.seq);
   const done = { bought: 0, listed: 0, sold: 0, expired: 0, cancelled: 0 }, open = [];
