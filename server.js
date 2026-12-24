@@ -766,6 +766,7 @@ try { db.exec('ALTER TABLE trades ADD COLUMN hours INTEGER'); } catch { /* colum
 try { db.exec('ALTER TABLE trades ADD COLUMN seen_scan INTEGER'); } catch { /* column already there */ }
 try { db.exec('ALTER TABLE trades ADD COLUMN relisted INTEGER'); } catch { /* column already there */ } // a failed auction whose item went back up as a new row: no longer stock of its own
 try { db.exec('ALTER TABLE trades ADD COLUMN listed_at INTEGER'); } catch { /* column already there */ } // when a held row was put up, if later than when it was logged
+db.exec('CREATE TABLE IF NOT EXISTS gold_moves(id INTEGER PRIMARY KEY, t INTEGER, amount INTEGER, note TEXT)'); // gold put into trading (starting gold, loans) or, below zero, taken out
 // Vendor sell prices, kept for good: looked up online once, or typed in by the user for items the lookup does not know.
 db.exec('CREATE TABLE IF NOT EXISTS vendor_prices(key TEXT PRIMARY KEY, price INTEGER, src TEXT, saved INTEGER)');
 const vendorKey = (id, name) => (id ? 'i' + id : 'n' + String(name || '').trim().toLowerCase());
@@ -991,7 +992,7 @@ async function listTrades() {
   // the lowest price of each of those items on both houses, to compare where to sell
   const houseNow = {};
   for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
-  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, kept, stock, sellHouse: cfg.sell, sellNow, rev };
+  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, kept, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), rev };
 }
 
 // ---------- trade log from the game ----------
@@ -1087,19 +1088,24 @@ function savePending(lists) {
   return changed;
 }
 // The sales whose mail has not come into the trade log yet, soonest first. Marks the listed rows they belong to with the
-// time the gold arrives (r.pending). One mail, or one row marked as sold by hand, settles one sale.
+// time the gold arrives (r.pending). A sale is settled by its mail, or by rows marked as sold by hand.
+// Gear comes one mail per auction, and the time in the mail is when it sold, about an hour before the gold came. Goods sold
+// by the unit come in one mail for all sales so far, with no usable time but the moment it was collected.
 function pendingSales(rows) {
   const list = db.prepare('SELECT * FROM ah_pending ORDER BY due, rowid').all();
   if (!list.length) return [];
-  const mails = db.prepare("SELECT who, data, rows FROM ah_events WHERE kind = 'S'").all().map((r) => ({ who: r.who, ...JSON.parse(r.data), rows: JSON.parse(r.rows || '[]') })).sort((a, b) => a.arrived - b.arrived);
+  const mails = db.prepare("SELECT who, t, data, rows FROM ah_events WHERE kind = 'S'").all().map((r) => ({ who: r.who, ...JSON.parse(r.data), t: r.t, rows: JSON.parse(r.rows || '[]') })).sort((a, b) => a.t - b.t);
+  for (const m of mails) m.left = m.qty || 1; // units not yet matched to a sale
+  const near = (a, b) => Math.abs(a - b) <= 600;
+  const pays = (m, p) => m.t >= p.due - 180 && (m.arrived >= m.t - 60 || near(m.arrived, p.due - 3600) || near(m.arrived, p.due));
   const byMail = new Set(mails.flatMap((m) => m.rows)), used = new Set(), out = [];
   for (const p of list) {
     const own = rows.filter((r) => r.item_id === p.item_id), prices = new Set(own.map((r) => r.list_price));
     const name = own[0]?.item || db.prepare('SELECT name FROM items WHERE id = ?').get(p.item_id)?.name || `Item ${p.item_id}`;
-    // the game gives the price of one for goods sold by the unit; should it be the sum, the trade log tells
-    const unit = !prices.has(p.amount) && prices.has(p.amount / p.qty) ? p.amount / p.qty : p.amount;
-    const mail = mails.find((m) => !used.has(m) && m.who === p.who && m.name.toLowerCase() === name.toLowerCase() && (m.qty || 1) === p.qty && m.bid === unit * p.qty && m.arrived >= p.due - 600);
-    if (mail) { used.add(mail); continue; }
+    // the game gives the sum for all units; should it ever be the price of one, the trade log tells
+    const unit = prices.has(p.amount) && !prices.has(p.amount / p.qty) ? p.amount : p.amount / p.qty;
+    const mail = mails.find((m) => m.left >= p.qty && m.who === p.who && m.name.toLowerCase() === name.toLowerCase() && m.bid === unit * (m.qty || 1) && pays(m, p));
+    if (mail) { mail.left -= p.qty; continue; }
     const take = (from) => { const got = []; let n = 0; for (const r of from) if (!used.has(r) && r.list_price === unit && r.sell_house === p.house && n + (r.qty || 1) <= p.qty) { got.push(r); n += r.qty || 1; } return n === p.qty ? got : []; };
     const hand = take(own.filter((r) => r.status === 'sold' && !byMail.has(r.id) && r.closed >= (p.due - 3900) * 1000));
     if (hand.length) { hand.forEach((r) => used.add(r)); continue; }
@@ -1748,6 +1754,17 @@ const server = http.createServer(async (req, res) => {
       const id = +q.get('id') || null, name = q.get('name') || '', house = q.get('house'), hours = +q.get('hours') || 24;
       const v = await vendorInfo(id, name).catch(() => ({ price: null, src: null }));
       return send(res, 200, { vendor: v.price, src: v.src, rate: depositRate(house, hours), deposit: await depositFor(id, house, hours, name) });
+    }
+    if (u.pathname === '/api/gold' && req.method === 'POST') { // gold put in or taken out, for the Portfolio section
+      const b = await readBody(req), a = b.add;
+      if (a) {
+        if (!Number.isSafeInteger(a.amount) || !a.amount || Math.abs(a.amount) > 1e11) return send(res, 400, { error: 'Type an amount of gold.' });
+        const t = Number.isFinite(a.t) && a.t > 0 && a.t <= Date.now() + 86400e3 ? Math.round(a.t) : Date.now();
+        db.prepare('INSERT INTO gold_moves(t, amount, note) VALUES(?, ?, ?)').run(t, a.amount, String(a.note ?? '').trim().slice(0, 100));
+      }
+      if (Number.isInteger(b.delete)) db.prepare('DELETE FROM gold_moves WHERE id = ?').run(b.delete);
+      tradesRev++;
+      return send(res, 200, await listTrades());
     }
     if (u.pathname === '/api/trades' && req.method === 'POST') {
       const b = await readBody(req);

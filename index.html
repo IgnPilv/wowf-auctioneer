@@ -16,7 +16,7 @@
   html { scroll-padding-top:64px; }
   #top { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 28px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); } #top h1 { margin:0; }
   #topFigs { display:flex; gap:28px; } #topFigs span { display:block; font-size:12px; line-height:1.3; color:var(--mute); } #topFigs b { font-size:18px; line-height:1.25; font-variant-numeric:tabular-nums; white-space:nowrap; }
-  @media (max-width:700px) { #top h1 { display:none; } #topFigs { flex:1; justify-content:space-between; } }
+  @media (max-width:700px) { #top h1 { display:none; } #topFigs { flex:1; flex-wrap:wrap; gap:4px 16px; justify-content:space-between; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
   .bar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:end; }
   label { display:flex; flex-direction:column; gap:3px; font-size:12px; color:var(--mute); }
@@ -94,6 +94,13 @@
   .tmplots { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap:8px 28px; margin-top:18px; } .tmplots .chart { margin:0; min-width:0; } .tmplots svg { height:auto; outline-offset:2px; touch-action:pan-y; }
   .tmh { font-size:13px; margin:18px 0 4px; } .tmh span { font-weight:400; }
   #tmMine td.best { font-weight:650; background:color-mix(in srgb, var(--good) 16%, transparent); }
+  /* portfolio */
+  .pfbar { display:flex; gap:2px; height:14px; } .pfbar i { display:block; border-radius:3px; } .pfkey { display:flex; flex-wrap:wrap; gap:4px 20px; margin-top:6px; font-size:13px; } .pfkey i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
+  .pftwo { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap:0 36px; } .pftwo > * { min-width:0; }
+  .pfplot { display:flex; gap:6px; height:168px; } .pfslot { flex:1; min-width:0; max-width:130px; display:flex; flex-direction:column; } .pfcols { flex:1; min-height:0; display:flex; gap:2px; justify-content:center; align-items:flex-end; border-bottom:1px solid var(--line); }
+  .pfcol { flex:0 1 32px; min-width:0; height:100%; display:flex; flex-direction:column; justify-content:flex-end; align-items:center; font-size:12px; white-space:nowrap; } .pfcol i { display:block; width:100%; max-width:24px; min-height:2px; border-radius:4px 4px 0 0; }
+  .pfslot small { font-size:12px; color:var(--mute); text-align:center; white-space:nowrap; } .pfmany .pfcol { font-size:0; } .pfmany small { display:flex; justify-content:center; }
+  .pfmove { display:grid; grid-template-columns:64px minmax(0,1fr) auto 28px; gap:10px; align-items:center; padding:6px 0; border-top:1px solid var(--line); max-width:620px; }
   @media (max-width:700px) { #tmMine .blk { display:none; } #tmMine th { white-space:normal; } #tmMine td:first-child { white-space:normal; } }
 </style>
 </head>
@@ -126,6 +133,20 @@
     <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:8px"><b id="chartDlgTitle" style="font-size:16px"></b><button onclick="$('chartDlg').close()">Close</button></div>
     <div id="chartDlgBody"></div>
   </dialog>
+  <details class="card" id="pfBox">
+    <summary style="cursor:pointer"><b style="font-size:16px">Portfolio</b> <span class="mute" id="pfHead"></span></summary>
+    <div id="pfBody" style="margin-top:14px"></div>
+    <h3 class="tmh">Gold put in and taken out <span class="mute">so a loan or outside gold never looks like profit</span></h3>
+    <div id="pfMoves"></div>
+    <form id="pfAdd" class="bar" style="margin-top:8px">
+      <label>What <select id="pfKind"><option value="in">Put in</option><option value="out">Taken out</option><option value="now">I have this much now</option></select></label>
+      <label>Gold <input id="pfAmt" type="number" min="0" step="0.0001" required></label>
+      <label id="pfDayL">Day <input id="pfDay" type="date"></label>
+      <label>Note <input id="pfNote" maxlength="100" placeholder="e.g. loan repaid"></label>
+      <button>Add</button>
+    </form>
+    <div class="mute" id="pfHint" style="font-size:12px;margin-top:6px"></div>
+  </details>
   <details class="card" id="actBox">
     <summary style="cursor:pointer"><b style="font-size:16px">Recent activity</b> <span class="mute" id="actHead"></span></summary>
     <div class="tabs" id="actTabs"></div>
@@ -464,7 +485,7 @@ function watchInOrder() {
   const val = (w) => {
     if (k === 'name') return w.name;
     if (k === 'profit') { const g = sums.get(w.id); return g ? g.made - g.lost : null; }
-    if (k === 'yours') return (tradeData?.trades || []).reduce((n, t) => n + (t.item_id === w.id && (t.status === 'listed' || t.status === 'holding') ? t.qty || 1 : 0), 0) || null;
+    if (k === 'yours') return (tradeData?.trades || []).reduce((n, t) => n + (t.item_id === w.id && isMine(t) ? t.qty || 1 : 0), 0) || null;
     const h = bestWay(w.rows.find((r) => r.region === c.home.region && r.set === c.home.set), c);
     if (k === 'spd') return h?.tsm?.sold_per_day ?? null;
     if (!h || h.net == null) return null; // shown as a dash
@@ -484,10 +505,14 @@ function fillYours() {
       pe.innerHTML = !g ? '<span class="mute">–</span>' : `<b class="${v > 0 ? 'good' : v < 0 ? 'bad' : ''}" title="${g.sold} sold for ${coin(g.made)} profit after the cut, less ${coin(g.lost)} of deposits lost on ${g.failed} failed">${v > 0 ? '+' : ''}${money(v)}</b>`;
     }
     const el = $('yours-' + w.id); if (!el) continue;
-    const mine = (tradeData?.trades || []).filter((t) => t.item_id === w.id && (t.status === 'listed' || t.status === 'holding'));
+    const mine = (tradeData?.trades || []).filter((t) => t.item_id === w.id && isMine(t));
     const listed = mine.filter((t) => t.status === 'listed' && t.list_price), held = mine.length - listed.length;
     const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0);
-    if (!mine.length) { el.innerHTML = '<span class="mute">–</span>'; continue; }
+    if (!mine.length) {
+      const all = (tradeData?.trades || []).filter((t) => t.item_id === w.id), gone = units(all.filter((t) => t.pending)), back = units(all.filter((t) => (t.status === 'expired' || t.status === 'cancelled') && !t.relisted));
+      el.innerHTML = !gone ? '<span class="mute">–</span>' : back ? `<span class="wchip" title="${gone} sold with the gold on its way; ${back} came back from failed auctions">${back} in bags</span>` : `<span class="wchip warn" title="All sold, gold for ${gone} on its way. Nothing listed or held.">none left</span>`;
+      continue;
+    }
     let html = '';
     if (listed.length) {
       const lo = Math.min(...listed.map((t) => t.list_price)), low = w.rows.find((r) => r.region === c.home.region && r.set === c.home.set)?.sell?.minp;
@@ -630,7 +655,7 @@ async function drawChart(id, target, big) {
   const t0 = Math.min(...all.map((p) => p.ts)), t1 = Math.max(...all.map((p) => p.ts));
   const vs = all.map((p) => p.v).sort((a, b) => a - b);
   // my own live positions in this item: what I paid and where my auctions sit (after the cut, like the sell line)
-  const mine = (tradeData?.trades || []).filter((t) => t.item_id === id && (t.status === 'listed' || t.status === 'holding'));
+  const mine = (tradeData?.trades || []).filter((t) => t.item_id === id && isMine(t));
   const listed = mine.filter((t) => t.status === 'listed' && t.list_price), paidRows = mine.filter((t) => t.buy_price);
   const levels = [...new Map(listed.map((t) => [t.list_price, listed.filter((x) => x.list_price === t.list_price).length])).entries()].sort((a, b) => a[0] - b[0]);
   const paid = paidRows.length ? paidRows.reduce((a, t) => a + t.buy_price, 0) / paidRows.length : null;
@@ -1083,6 +1108,8 @@ function addPreview() {
   $('tPreview').innerHTML = parts.join(' · ');
 }
 const STATUS_LABEL = { holding: 'Holding, not listed', listed: 'Listed, checking', sold: 'Sold', expired: 'Expired', cancelled: 'Cancelled' };
+// Still mine: listed or held. Once an auction is sold it no longer is, though its row stays "listed" until the mail comes.
+const isMine = (t) => (t.status === 'listed' && !t.pending) || t.status === 'holding';
 let tradeData = null, tradeItemId = null;
 async function tradePost(body) {
   const r = await (await fetch('/api/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
@@ -1274,7 +1301,7 @@ function renderTrades() {
   loadActivity();
   renderStock(d);
   const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
-  let invested = 0, realized = 0, lost = 0, openNet = 0, openDep = 0, nOpen = 0, nSold = 0, scrap = 0, noVendor = 0, openList = 0, openPay = 0, nGoing = 0, resale = 0, noBack = 0;
+  let invested = 0, realized = 0, lost = 0, openNet = 0, openDep = 0, nOpen = 0, nSold = 0, scrap = 0, noVendor = 0, openList = 0, openPay = 0, nGoing = 0, goNet = 0, resale = 0, noBack = 0;
   const backHouses = new Set();
   const rows = d.trades.map((t) => {
     const cut = d.cuts[t.sell_house] ?? 0.05, q = t.qty || 1;
@@ -1282,7 +1309,7 @@ function renderTrades() {
     let result = null;
     if (t.status === 'sold') { result = net; realized += net || 0; nSold++; }
     else if (t.status === 'expired' || t.status === 'cancelled') { result = -(t.deposit || 0); lost += t.deposit || 0; if (!t.relisted) invested += (t.buy_price || 0) * q; }
-    const stillMine = t.status !== 'sold' && !t.relisted; // a failed auction that was relisted lives on as its new row
+    const stillMine = t.status !== 'sold' && !t.pending && !t.relisted; // a failed auction that was relisted lives on as its new row
     if (stillMine) { scrap += (t.vendor || 0) * q; if (t.vendor == null) noVendor++; }
     // Second worst case: the unsold item goes back on the house it came from at today's lowest price (vendor price if nothing is listed there).
     const backNet = t.backPrice != null ? Math.round(t.backPrice * (1 - (d.cuts[t.backHouse] ?? 0.05))) : null;
@@ -1290,7 +1317,8 @@ function renderTrades() {
     if (stillMine) { resale += backVal; if (backNet == null) noBack++; backHouses.add(t.backHouse); }
     if (t.status === 'sold') { /* counted above */ }
     else if (t.status === 'expired' || t.status === 'cancelled') { /* counted above */ }
-    else { invested += (t.buy_price || 0) * q; if (t.status === 'listed') { if (t.pending) nGoing++; else { openList += (t.list_price || 0) * q; openPay += Math.round((t.list_price || 0) * (1 - cut) * q); } openNet += net || 0; openDep += t.deposit || 0; nOpen++; } }
+    else if (t.pending) { nGoing++; goNet += net || 0; }
+    else { invested += (t.buy_price || 0) * q; if (t.status === 'listed') { openList += (t.list_price || 0) * q; openPay += Math.round((t.list_price || 0) * (1 - cut) * q); openNet += net || 0; openDep += t.deposit || 0; nOpen++; } }
     const book = t.status !== 'listed' ? '' : t.pending ? `<span class="good">Sold, ${goldAt(t.pending)}</span>` : t.onBook == null ? '<span class="mute">not tracked</span>'
       : t.maybeSold ? `<b class="warn">Possibly sold.</b> <span class="warn">Only ${t.onBook} left at this price on the order book and you have ${t.mineAtPrice} logged (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
       : t.maybeExpired ? `<b class="warn">Possibly expired.</b> <span class="warn">It is off the order book and its time is up (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
@@ -1317,7 +1345,7 @@ function renderTrades() {
     return { t, q, net, html, backVal };
   });
   const failedRows = d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled'), nFail = failedRows.length, nRelisted = failedRows.filter((t) => t.relisted === 1).length, nKept = failedRows.filter((t) => t.relisted === 2).length;
-  const done = realized - lost, best = done + openNet, worst = done - openDep, worstCash = worst - invested + scrap;
+  const done = realized - lost, sure = done + goNet, best = sure + openNet, worst = sure - openDep, worstCash = worst - invested + scrap;
   // ---------- sold, gold still on its way: counts as sold only once its mail is in the addon's log ----------
   const coming = d.pending || [], total = (f) => coming.reduce((a, p) => a + (f(p) || 0), 0);
   const comingNet = total((p) => p.net), comingProfit = total((p) => p.profit), comingUnits = total((p) => p.qty), comingUnknown = coming.filter((p) => p.profit == null).length;
@@ -1326,21 +1354,23 @@ function renderTrades() {
     <div class="mute" style="font-size:12px">Not in "Profit so far" yet: that changes when you collect the mail and paste the log.</div></details>`);
   morph($('topFigs'), `<div title="${nSold} sold for ${coin(realized)} profit, less ${coin(lost)} of deposits lost on failed listings"><span>Profit so far</span><b class="${tone(done)}">${coin(done)}</b></div>
 ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comingUnits} sold item${comingUnits === 1 ? '' : 's'} whose mail is not in the trade log yet${comingUnknown ? `; ${comingUnknown} without a known buy price` : ''}"><span>Profit on its way</span><b class="${tone(comingProfit)}">${coin(comingProfit)}</b></div>
-` : ''}    <div title="${nOpen - nGoing} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell"><span>On sale right now</span><b>${coin(openList)}</b></div>`);
+` : ''}    <div title="${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell"><span>On sale right now</span><b>${coin(openList)}</b></div>`);
+  const soFar = `${coin(done)} so far${goNet ? ` + ${coin(goNet)} on its way` : ''}`;
   morph($('tTotalsOld'), d.trades.length ? `
     <div><span>Profit so far</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold for ${coin(realized)} profit, ${coin(lost)} of deposits lost on failed listings</span></div>
     <div><span>Failed so far</span><b class="big ${lost ? 'bad' : ''}">${nFail} auction${nFail === 1 ? '' : 's'}</b><span><b class="${lost ? 'bad' : ''}">${coin(lost)}</b> of deposits lost${nFail ? `, ${coin(Math.round(lost / nFail))} each on average` : ''}${nRelisted ? ` · ${nRelisted} relisted` : ''}${nKept ? ` · ${nKept} removed from inventory` : ''}${nFail - nRelisted - nKept > 0 ? ` · ${nFail - nRelisted - nKept} still in your bags` : ''}${nSold + nFail ? ` · ${Math.round(nFail / (nSold + nFail) * 100)}% of finished auctions` : ''}</span></div>
-    <div><span>Best case profit: everything listed sells</span><b class="big ${tone(best)}">${coin(best)}</b><span>${coin(done)} so far + ${coin(openNet)} still to come; deposits come back</span></div>
-    <div><span>Second worst case: nothing more sells, leftovers resold on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big ${tone(worst - invested + resale)}">${coin(worst - invested + resale)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(resale)} from reselling them at today's lowest price there, after that house's cut${noBack ? ` (${noBack} rows have no listing there: vendor price used)` : ''}. Relisting deposits are not counted</span></div>
-    <div><span>Worst case profit: nothing more sells</span><b class="big ${tone(worstCash)}">${coin(worstCash)}</b><span>${coin(done)} so far − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(scrap)} from vendoring them${noVendor ? ` (${noVendor} rows have no vendor price)` : ''}. If you keep the items instead of vendoring: ${coin(worst)} in cash results, with ${coin(invested)} of stock in your bags</span></div>
-    <div><span>On sale right now</span><b class="big">${coin(openList)}</b><span>${nOpen - nGoing} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell</span></div>
+    <div><span>Best case profit: everything listed sells</span><b class="big ${tone(best)}">${coin(best)}</b><span>${soFar} + ${coin(openNet)} still to come; deposits come back</span></div>
+    <div><span>Second worst case: nothing more sells, leftovers resold on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big ${tone(worst - invested + resale)}">${coin(worst - invested + resale)}</b><span>${soFar} − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(resale)} from reselling them at today's lowest price there, after that house's cut${noBack ? ` (${noBack} rows have no listing there: vendor price used)` : ''}. Relisting deposits are not counted</span></div>
+    <div><span>Worst case profit: nothing more sells</span><b class="big ${tone(worstCash)}">${coin(worstCash)}</b><span>${soFar} − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(scrap)} from vendoring them${noVendor ? ` (${noVendor} rows have no vendor price)` : ''}. If you keep the items instead of vendoring: ${coin(worst)} in cash results, with ${coin(invested)} of stock in your bags</span></div>
+    <div><span>On sale right now</span><b class="big">${coin(openList)}</b><span>${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell</span></div>
     <div><span>In deposits right now</span><b class="big">${coin(openDep)}</b><span>paid on the ${nOpen} live auctions; returned on a sale, lost on expiry</span></div>
     <div><span>Frozen right now</span><b class="big">${coin(invested + openDep)}</b><span>${coin(invested)} paid for unsold items + ${coin(openDep)} in deposits</span></div>
     <div><span>Resell value: everything unsold back on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big">${coin(resale)}</b><span>at today's lowest price there, after that house's cut, against ${coin(invested)} paid: <b class="${tone(resale - invested)}">${coin(resale - invested)}</b>${noBack ? ` · ${noBack} rows have no listing there, vendor price used` : ''}. Relisting deposits and falling prices not counted</span></div>
     <div><span>Scrap value: vendor everything unsold</span><b class="big">${coin(scrap)}</b><span>against ${coin(invested)} paid: <b class="${tone(scrap - invested)}">${coin(scrap - invested)}</b></span></div>` : '');
   morph($('tSummary'), d.trades.length ? `${d.trades.length} rows · <b style="color:var(--ink)">${nOpen} listed</b>: ${coin(openNet)} profit if all sell, ${coin(openDep)} in deposits at risk · <b style="color:var(--ink)">${nSold} sold</b>: <span class="${realized >= 0 ? 'good' : 'bad'}">${coin(realized)}</span> realised · deposits lost ${coin(lost)} · ${coin(invested)} tied up in unsold items. A deposit is returned when the auction sells and lost when it expires or is cancelled.` : 'No trades logged yet. Add one above.');
-  $('tHead').textContent = d.trades.length ? `${nOpen} listed · ${nSold} sold · ${d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled').length} failed${lost ? ` (${coin(lost)} deposits lost)` : ''} · ${coin(realized - lost)} realised${d.trades.some((t) => t.maybeSold || t.maybeExpired) ? ` · ● ${d.trades.filter((t) => t.maybeSold).length} possibly sold${d.trades.some((t) => t.maybeExpired) ? `, ${d.trades.filter((t) => t.maybeExpired).length} possibly expired` : ''}` : ''}` : 'nothing logged yet';
-  renderAnalytics(d, { done, invested, openNet, openDep, scrap, worstCash });
+  $('tHead').textContent = d.trades.length ? `${nOpen} listed · ${nGoing ? `${nGoing} sold, gold on its way · ` : ''}${nSold} sold · ${d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled').length} failed${lost ? ` (${coin(lost)} deposits lost)` : ''} · ${coin(realized - lost)} realised${d.trades.some((t) => t.maybeSold || t.maybeExpired) ? ` · ● ${d.trades.filter((t) => t.maybeSold).length} possibly sold${d.trades.some((t) => t.maybeExpired) ? `, ${d.trades.filter((t) => t.maybeExpired).length} possibly expired` : ''}` : ''}` : 'nothing logged yet';
+  renderPortfolio(d, rows, { done });
+  renderAnalytics(d, { done, sure, invested, openNet, openDep, scrap, worstCash });
   const held = new Map();
   for (const t of d.trades) if (t.status === 'holding') held.set(t.item, (held.get(t.item) || 0) + 1);
   holdItems = [...held.keys()];
@@ -1405,22 +1435,25 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
     : '<div class="attn mute">Nothing to do right now.</div>') + (notes ? `<div class="mute" style="font-size:12px;padding:6px 0;border-top:1px solid var(--line)">${notes}</div>` : ''));
 
   // ---------- positions: a tab per outcome, one line per item, lots inside it, every copy inside a lot ----------
-  const TABSETS = { open: ['listed', 'holding'], sold: ['sold'], failed: ['expired', 'cancelled'] };
-  const nTab = (k) => d.trades.filter((t) => TABSETS[k].includes(t.status)).length;
-  morph($('tTabs'), [['open', 'Open'], ['sold', 'Sold'], ['failed', 'Failed']].map(([k, n]) => `<button class="${tradeTab === k ? 'on' : ''}" onclick="setTradeTab('${k}')">${n} ${nTab(k)}</button>`).join(''));
+  const TABSETS = { open: ['listed', 'holding'], coming: ['coming'], sold: ['sold'], failed: ['expired', 'cancelled'] };
+  const inTab = (k, t) => TABSETS[k].includes(t.pending ? 'coming' : t.status);
+  if (tradeTab === 'coming' && !nGoing) tradeTab = 'open';
+  const nTab = (k) => d.trades.filter((t) => inTab(k, t)).length;
+  morph($('tTabs'), [['open', 'Open'], ...(nGoing ? [['coming', 'Gold on its way']] : []), ['sold', 'Sold'], ['failed', 'Failed']].map(([k, n]) => `<button class="${tradeTab === k ? 'on' : ''}" onclick="setTradeTab('${k}')">${n} ${nTab(k)}</button>`).join(''));
   const groups = new Map();
-  for (const r of rows) if (TABSETS[tradeTab].includes(r.t.status)) (groups.get(r.t.item) || groups.set(r.t.item, []).get(r.t.item)).push(r);
+  for (const r of rows) if (inTab(tradeTab, r.t)) (groups.get(r.t.item) || groups.set(r.t.item, []).get(r.t.item)).push(r);
   tradeGroups = [...groups.keys()];
   const avg = (list, f) => { const v = list.map(f).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
   const qsum = (g) => g.reduce((n, r) => n + r.q, 0);
   const day = (ms) => dayTime(ms);
   const HEADS = {
     open: ['Units', 'Paid → listed, each', 'Against market', 'If all sell', 'Ends (approx.)'],
+    coming: ['Units', 'Paid → sold at, each', '', 'Profit', 'Gold arrives'],
     sold: ['Units', 'Paid → sold at, each', '', 'Profit', 'Last sold'],
     failed: ['Units', 'Paid → listed, each', '', 'Deposits lost', 'Last failed'],
   }[tradeTab];
   const fullHead = `<tr><th style="text-align:left">Item</th><th>Bought on</th><th title="Price paid for ONE item">Bought at, each</th><th>Sold on</th><th title="Unit price of the auction: the price of ONE item">Listed at, each</th><th title="Your listed price against the lowest price on that house at the last hourly scan">Undercut by</th><th title="Deposit for ONE item">Deposit, each</th><th title="What a vendor pays for ONE item">Vendor pays, each</th><th title="What ONE item would fetch back on the house you bought it from, at today's lowest price there, after that house's cut">Resell, each</th><th title="Profit for ONE item after the cut">Profit if sold, each</th><th title="The deposit lost on ONE item">Loss if failed, each</th><th>Outcome</th><th>Status</th><th>Result</th><th style="text-align:left">Order book now</th><th style="text-align:left">Comment</th><th>Added</th><th>Expires (approx.)</th><th></th></tr>`;
-  const resultOf = (g) => g.reduce((a, r) => a + (r.t.status === 'sold' ? r.net || 0 : -(r.t.deposit || 0)), 0);
+  const resultOf = (g) => g.reduce((a, r) => a + (r.t.status === 'sold' || r.t.pending ? r.net || 0 : -(r.t.deposit || 0)), 0);
   lotKeys = [];
   const grouped = tradeGroups.map((name, gi) => {
     const g = groups.get(name), open = openGroups.has(name), gid = g.find((r) => r.t.item_id)?.t.item_id || null;
@@ -1428,7 +1461,7 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
     const live = g.filter((r) => r.t.status === 'listed'), nH = g.length - live.length;
     const toCome = live.reduce((a, r) => a + (r.net || 0), 0), dep = live.reduce((a, r) => a + (r.t.deposit || 0), 0);
     const nMS = g.filter((r) => r.t.maybeSold).length, nME = g.filter((r) => r.t.maybeExpired).length;
-    const nGo = live.filter((r) => r.t.pending), sub = tradeTab === 'open' ? [live.length > nGo.length && `${qsum(live) - qsum(nGo)} listed`, nGo.length && `<b class="good">${qsum(nGo)} sold, gold on its way</b>`, nMS && `<b class="warn">● ${nMS} possibly sold</b>`, nME && `<b class="warn">● ${nME} possibly expired</b>`, nH && `${nH} not listed yet`].filter(Boolean).join(' · ')
+    const firstDue = Math.min(...g.map((r) => r.t.pending || Infinity)), nGo = tradeTab === 'open' && rows.filter((r) => r.t.pending && r.t.item === name), sub = tradeTab === 'open' ? [live.length && `${qsum(live)} listed`, nGo.length && `<span class="good">${qsum(nGo)} sold, gold on its way</span>`, nMS && `<b class="warn">● ${nMS} possibly sold</b>`, nME && `<b class="warn">● ${nME} possibly expired</b>`, nH && `${nH} not listed yet`].filter(Boolean).join(' · ')
       : tradeTab === 'failed' ? [g.filter((r) => r.t.relisted === 1).length && `${g.filter((r) => r.t.relisted === 1).length} relisted`, g.filter((r) => r.t.relisted === 2).length && `${g.filter((r) => r.t.relisted === 2).length} removed from inventory`, g.filter((r) => !r.t.relisted).length && `${g.filter((r) => !r.t.relisted).length} still in your bags`].filter(Boolean).join(' · ') : '';
     const cheapest = live.length ? live.reduce((a, r) => (r.t.list_price < a.list_price ? r.t : a), live[0].t) : null;
     const res = resultOf(g), lastClosed = Math.max(...g.map((r) => r.t.closed || 0));
@@ -1438,7 +1471,7 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
       <td title="Averages over this item's rows on this tab">${coin(avg(g, (r) => r.t.buy_price))} → ${coin(avg(tradeTab === 'open' ? live : g, (r) => r.t.list_price))}</td>
       <td>${tradeTab === 'open' && cheapest ? undercutCell(cheapest) : ''}</td>
       <td>${tradeTab === 'open' ? (live.length ? `<b class="${tone(toCome)}" title="Profit still to come if every live auction of this item sells">${coin(toCome)}</b><div class="mute" style="font-size:12px" title="Deposits lost if every live auction of this item fails; you keep the items">${coin(dep)} at risk</div>` : '–') : `<b class="${tone(res)}">${coin(res)}</b>`}</td>
-      <td style="white-space:nowrap">${tradeTab === 'open' ? (live.length ? expiryText(live.reduce((a, r) => (expiryAt(r.t) < expiryAt(a) ? r.t : a), live[0].t)) : '–') : lastClosed ? `<span class="mute">${day(lastClosed)}</span>` : '–'}</td>
+      <td style="white-space:nowrap">${tradeTab === 'open' ? (live.length ? expiryText(live.reduce((a, r) => (expiryAt(r.t) < expiryAt(a) ? r.t : a), live[0].t)) : '–') : tradeTab === 'coming' ? goldAt(firstDue) : lastClosed ? `<span class="mute">${day(lastClosed)}</span>` : '–'}</td>
       <td style="white-space:nowrap">${live.length ? `<button class="okbtn" title="Mark several of these as sold in one go" onclick="event.stopPropagation();bulkMark(${gi},'sold')">✓ Sold…</button> <button class="failbtn" title="Mark several of these as failed (expired) in one go" onclick="event.stopPropagation();bulkMark(${gi},'expired')">✗ Failed…</button>` : ''}</td></tr>`;
     if (!open) return head;
     // lots: copies bought and listed together at the same prices
@@ -1450,22 +1483,85 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
     return head + [...lots.entries()].map(([k, l]) => {
       const t = l[0].t, key = name + '\u0001' + k, li = lotKeys.push(key) - 1, lopen = openLots.has(key), n = qsum(l);
       const what = t.status === 'holding' ? `${n} bought at ${coin(t.buy_price)}, not listed yet` : `${n} at ${coin(t.list_price)} each on ${t.status !== 'listed' ? esc(t.sell_house || '–') : `<select class="lotHouse" aria-label="Sell on" title="Changes the house of this lot, and with it the cut" style="padding:0 4px" onclick="event.stopPropagation()" onchange="setHouse(lotIds[${li}], this.value)">${[...new Set([...myHouses(), t.sell_house || ''])].map((h) => `<option value="${h}" ${h === (t.sell_house || '') ? 'selected' : ''}>${h || '–'}</option>`).join('')}</select>`}`;
-      const flags = [l.some((r) => r.t.pending) && `<b class="good">● ${qsum(l.filter((r) => r.t.pending))} sold, gold on its way</b>`, l.some((r) => r.t.maybeSold) && `<b class="warn">● ${l.filter((r) => r.t.maybeSold).length} possibly sold</b>`, l.some((r) => r.t.maybeExpired) && `<b class="warn">● ${l.filter((r) => r.t.maybeExpired).length} possibly expired</b>`, t.relisted && '<span class="mute">relisted</span>'].filter(Boolean).join(' · ');
+      const flags = [l.some((r) => r.t.maybeSold) && `<b class="warn">● ${l.filter((r) => r.t.maybeSold).length} possibly sold</b>`, l.some((r) => r.t.maybeExpired) && `<b class="warn">● ${l.filter((r) => r.t.maybeExpired).length} possibly expired</b>`, t.relisted && '<span class="mute">relisted</span>'].filter(Boolean).join(' · ');
       const lres = resultOf(l), lcome = l.reduce((a, r) => a + (r.net || 0), 0);
       const row = `<tr class="lot" data-key="l:${esc(name + '|' + k)}" onclick="toggleLot(${li})" style="cursor:pointer" title="Click to see ${l.length === 1 ? 'this row' : 'each of these ' + l.length + ' rows'} with every column">
         <td style="text-align:left;padding-left:26px">${lopen ? '▾' : '▸'} ${what} <span class="mute">· ${t.status === 'holding' ? 'added' : 'listed'} ${day(t.listed_at || t.created)}</span>${flags ? ' · ' + flags : ''}</td>
         <td>${n}</td><td>${coin(t.buy_price)} → ${coin(t.list_price)}</td><td>${tradeTab === 'open' ? undercutCell(t) : ''}</td>
         <td>${tradeTab === 'open' ? (t.status === 'listed' ? `<span class="${tone(lcome)}">${coin(lcome)}</span>` : '–') : `<span class="${tone(lres)}">${coin(lres)}</span>`}</td>
-        <td style="white-space:nowrap">${tradeTab === 'open' ? (t.status === 'listed' ? expiryText(t) : '–') : t.closed ? `<span class="mute">${day(t.closed)}</span>` : '–'}</td>
+        <td style="white-space:nowrap">${tradeTab === 'open' ? (t.status === 'listed' ? expiryText(t) : '–') : t.pending ? goldAt(Math.min(...l.map((r) => r.t.pending))) : t.closed ? `<span class="mute">${day(t.closed)}</span>` : '–'}</td>
         <td style="white-space:nowrap">${t.status === 'listed' ? `<button class="okbtn" title="Mark some or all of this lot as sold" onclick="event.stopPropagation();lotMark(${li},'sold')">✓ Sold${n > 1 ? '…' : ''}</button> <button class="failbtn" title="Mark some or all of this lot as failed (expired)" onclick="event.stopPropagation();lotMark(${li},'expired')">✗ Failed${n > 1 ? '…' : ''}</button>` : ''}</td></tr>`;
       lotIds[li] = l.map((r) => r.t.id);
       return row + (lopen ? `<tr class="lotrows" data-key="r:${esc(name + '|' + k)}"><td colspan="7" style="padding:4px 0 10px 26px"><div class="tablewrap"><table>${fullHead}${l.map((r) => r.html).join('')}</table></div></td></tr>` : '');
     }).join('');
   }).join('');
-  morph($('trades'), !tradeGroups.length ? `<tr><td class="mute" style="text-align:left;padding:10px 0">${tradeTab === 'open' ? 'Nothing listed or held right now.' : tradeTab === 'sold' ? 'Nothing marked sold yet.' : 'No failed auctions.'}</td></tr>`
+  morph($('trades'), !tradeGroups.length ? `<tr><td class="mute" style="text-align:left;padding:10px 0">${tradeTab === 'open' ? 'Nothing listed or held right now.' : tradeTab === 'coming' ? 'No gold on its way.' : tradeTab === 'sold' ? 'Nothing marked sold yet.' : 'No failed auctions.'}</td></tr>`
     : `<tr><th style="text-align:left">Item</th>${HEADS.map((x) => `<th>${x}</th>`).join('')}<th></th></tr>` + grouped);
   $('tGroupBtns').hidden = !d.trades.length;
 }
+// ---- portfolio: what the trading gold has grown to, day by day. Uses the figures worked out in renderTrades, so it agrees with the header. ----
+if (localStorage.getItem('pfBoxOpen') === '1') $('pfBox').open = true;
+$('pfBox').addEventListener('toggle', () => localStorage.setItem('pfBoxOpen', $('pfBox').open ? '1' : '0'));
+const pfKey = (ms) => { const x = new Date(ms); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
+const pfDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); }, pfName = dateText({ day: 'numeric', month: 'short' });
+let pfFree = null; // free gold as worked out now, for "I have this much now"
+function renderPortfolio(d, rows, s) {
+  const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '', moves = d.gold || [], today = pfKey(Date.now());
+  let stock = 0, going = 0, nGoing = 0, dep = 0; // sold with the gold still on its way is neither stock nor listed any more
+  const days = new Map(), at = (k) => days.get(k) || days.set(k, { k, listed: 0, sold: 0, failed: 0, sales: 0, lost: 0, io: 0 }).get(k), none = { sold: 0, failed: 0, sales: 0, lost: 0 };
+  for (const { t, q, net } of rows) {
+    if (t.list_price != null && t.status !== 'holding') at(pfKey(t.listed_at || t.created)).listed += q;
+    if (t.status === 'listed' && t.pending) { going += (t.buy_price || 0) * q + (t.deposit || 0); nGoing += q; }
+    else if (t.status !== 'sold' && !t.relisted) { stock += (t.buy_price || 0) * q; if (t.status === 'listed') dep += t.deposit || 0; }
+    const x = t.closed ? at(pfKey(t.closed)) : none; // a few early rows were marked sold without a time
+    if (t.status === 'sold') { x.sold += q; x.sales += net || 0; }
+    else if (t.status === 'expired' || t.status === 'cancelled') { x.failed += q; x.lost += t.deposit || 0; }
+  }
+  for (const m of moves) at(pfKey(m.t)).io += m.amount;
+  at(today);
+  const first = [...days.keys()].sort()[0]; // days without trades count too
+  for (const x = pfDate(first); pfKey(x) < today; x.setDate(x.getDate() + 1)) at(pfKey(x));
+  const list = [...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)), now = days.get(today);
+  const put = moves.reduce((a, m) => a + m.amount, 0), worth = put + s.done, free = worth - stock - going - dep, any = moves.length > 0;
+  let w = none.sales - none.lost;
+  for (const x of list) { x.profit = x.sales - x.lost; w += x.profit + x.io; x.worth = w; }
+  pfFree = free;
+  $('pfHead').textContent = (any ? `worth ${coin(worth)} · ` : '') + `${coin(now.profit)} profit today · ${now.listed} listed and ${now.sold} sold today` + (nGoing ? ` · ${nGoing} more sold, gold on its way` : '');
+  const tile = (n, v, c, sub) => `<div><span>${n}</span><b class="big ${c}">${v}</b><span>${sub}</span></div>`;
+  const parts = [['Unsold items, at what you paid', stock, 'var(--c-buy)'], ...(going ? [['Sold, gold on its way, at what you paid', going, 'var(--mute)']] : []), ...(any && free > 0 ? [['Free gold', free, 'var(--good)']] : []), ['Deposits on live auctions', dep, 'var(--c-sell)']];
+  const plot = list.slice(-14), many = plot.length > 7 ? ' pfmany' : '', max = (f) => Math.max(1, ...plot.map(f));
+  const maxP = max((x) => Math.abs(x.profit)), maxL = max((x) => Math.max(x.listed, x.sold));
+  const col = (v, m, c, txt, tip) => `<div class="pfcol" title="${tip}">${txt}<i style="height:${(Math.abs(v) / m * 86).toFixed(1)}%;background:${c}"></i></div>`;
+  const slot = (x, i, cols) => `<div class="pfslot"><div class="pfcols">${cols}</div><small>${many && (plot.length - 1 - i) % 3 ? '&nbsp;' : pfName(pfDate(x.k))}</small></div>`;
+  morph($('pfBody'), `<div class="tfig">${tile('Portfolio worth', any ? coin(worth) : '–', '', any ? 'gold you put in plus profit; unsold items count at what you paid' : 'add your starting gold below')}
+    ${tile('Gold you put in', any ? coin(put) : '–', '', 'starting gold, loans and outside gold, less what you took out')}
+    ${tile('Profit so far', coin(s.done), tone(s.done), put > 0 ? `${s.done >= 0 ? '+' : ''}${Math.round(s.done / put * 100)}% on the gold you put in` : 'the same figure as at the top')}
+    ${tile('Free to invest', any ? coin(free) : '–', any && free < 0 ? 'bad' : '', any && free < 0 ? 'below zero: some gold put in is missing from the list below' : 'worked out; should match the gold on your characters and in collected mail')}</div>
+    <h3 class="tmh">Where your gold is</h3><div class="pfbar" role="img" aria-label="Shares of unsold items, free gold and deposits">${parts.map((p) => `<i style="flex:${p[1]} 0 0;background:${p[2]}"></i>`).join('')}</div><div class="pfkey">${parts.map((p) => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${coin(p[1])}</b></span>`).join('')}</div>
+    <div class="pftwo"><div><h3 class="tmh">Profit each day <span class="mute">after the cut and lost deposits</span></h3><div class="pfplot${many}">${plot.map((x, i) => slot(x, i, col(x.profit, maxP, x.profit < 0 ? 'var(--bad)' : 'var(--good)', Math.round(x.profit / 1e4) + 'g', `${pfName(pfDate(x.k))}: ${coin(x.sales)} from sales, less ${coin(x.lost)} of deposits lost`))).join('')}</div></div>
+    <div><h3 class="tmh">Items listed and sold each day</h3><div class="pfplot${many}">${plot.map((x, i) => slot(x, i, col(x.listed, maxL, 'var(--c-buy)', x.listed, `${pfName(pfDate(x.k))}: ${x.listed} listed`) + col(x.sold, maxL, 'var(--c-sell)', x.sold, `${pfName(pfDate(x.k))}: ${x.sold} sold`))).join('')}</div><div class="pfkey mute"><span><i style="background:var(--c-buy)"></i>Listed, relists included</span><span><i style="background:var(--c-sell)"></i>Sold</span></div></div></div>
+    <h3 class="tmh">Day by day</h3><div class="tablewrap" style="max-height:360px;overflow-y:auto"><table><tr><th>Day</th><th>Listed</th><th>Sold</th><th>Failed</th><th>From sales</th><th>Deposits lost</th><th>Profit</th><th>Put in or out</th><th>Worth at end</th></tr>${[...list].reverse().map((x) => `<tr data-key="${x.k}"><td>${pfName(pfDate(x.k))}</td><td>${x.listed}</td><td>${x.sold}</td><td>${x.failed}</td><td>${coin(x.sales)}</td><td class="${x.lost ? 'bad' : ''}">${coin(-x.lost)}</td><td><b class="${tone(x.profit)}">${coin(x.profit)}</b></td><td>${x.io ? coin(x.io) : '–'}</td><td>${any ? coin(x.worth) : '–'}</td></tr>`).join('')}${none.sold || none.failed ? `<tr class="mute" data-key="none" title="Marked without a time; counted in the worth of every day"><td>No date</td><td>–</td><td>${none.sold}</td><td>${none.failed}</td><td>${coin(none.sales)}</td><td>${coin(-none.lost)}</td><td>${coin(none.sales - none.lost)}</td><td>–</td><td>–</td></tr>` : ''}</table></div>`);
+  morph($('pfMoves'), any ? moves.map((m) => `<div class="pfmove" data-key="m${m.id}"><span class="mute">${pfName(m.t)}</span><span>${esc(m.note || (m.amount > 0 ? 'Put in' : 'Taken out'))}</span><b>${coin(m.amount)}</b><button class="x" title="Remove this line" aria-label="Remove this line" onclick="if(confirm('Remove this line?'))goldPost({delete:${m.id}})">✕</button></div>`).join('') : '<div class="mute">Nothing yet. Add the gold you started with.</div>');
+}
+async function goldPost(body) {
+  const r = await (await fetch('/api/gold', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
+  if (r.error) { alert(r.error); return false; }
+  tradeSeq++; tradeData = r; renderTrades(); return true;
+}
+function pfForm() {
+  const now = $('pfKind').value === 'now';
+  $('pfDayL').hidden = now; $('pfAmt').min = now ? 0 : 0.0001;
+  $('pfHint').textContent = now ? 'Paste the addon log first, then type all the gold on your characters plus sales waiting in the mailbox that are already in the log. The difference is added as one line.' : 'Leave the day empty for today.';
+}
+$('pfKind').addEventListener('change', pfForm); pfForm();
+$('pfAdd').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const kind = $('pfKind').value, v = Math.round($('pfAmt').value * 1e4), day = $('pfDay').value;
+  const amount = kind === 'now' ? v - Math.round(pfFree) : kind === 'out' ? -v : v;
+  if (kind === 'now' && !amount) { $('pfHint').textContent = 'That already matches, so nothing was added.'; return; }
+  const note = $('pfNote').value.trim() || (kind === 'now' ? (amount > 0 ? 'Gold from outside trading' : 'Gold spent outside trading') : '');
+  if (await goldPost({ add: { amount, note, t: kind !== 'now' && day && day !== pfKey(Date.now()) ? pfDate(day).getTime() : Date.now() } })) { e.target.reset(); pfForm(); }
+});
 // Analytics over the trade log: what is still at risk without the banked profit, returns, speed, and a per-item breakdown.
 function renderAnalytics(d, s) {
   const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
@@ -1481,7 +1577,8 @@ function renderAnalytics(d, s) {
     if (t.status === 'sold') {
       nSold++; soldCost += cost; soldProfit += net; it.sold++; it.profit += net; it.cost += cost;
       if (t.closed) { const h = (t.closed - t.created) / 3600e3; soldHours += h; nTimed++; it.hours += h; it.timed++; }
-    } else {
+    } else if (t.pending) it.toCome += net; // sold, gold on its way
+    else {
       if (!t.relisted) { it.stock += cost; it.scrap += (t.vendor || 0) * q; }
       if (failed) { nFail++; it.failed++; it.profit -= t.deposit || 0; }
       else if (t.status === 'listed') { nOpen++; it.open++; it.toCome += net; it.risk += t.deposit || 0; }
@@ -1493,8 +1590,8 @@ function renderAnalytics(d, s) {
   const closed = nSold + nFail;
   $('tAnHead').textContent = d.trades.length ? `open positions alone: worst ${coin(openWorst)}, best ${coin(s.openNet)}` : '';
   morph($('tAn'), d.trades.length ? `
-    <div><span>Worst case without the banked profit</span><b class="big ${tone(openWorst)}">${coin(openWorst)}</b><span>what the unsold stock alone can lose: ${coin(s.openDep)} deposits + ${coin(s.invested)} paid − ${coin(s.scrap)} vendor value. Your ${coin(s.done)} banked profit turns this into ${coin(s.worstCash)} overall</span></div>
-    <div><span>Profit banked covers</span><b class="big">${openWorst < 0 ? pct(s.done / -openWorst) : '–'}</b><span>of that worst-case loss${openWorst < 0 && s.done < -openWorst ? `; ${coin(-openWorst - s.done)} more profit makes the whole book loss-proof` : openWorst < 0 ? '; the book can no longer end in a loss' : ''}</span></div>
+    <div><span>Worst case without the banked profit</span><b class="big ${tone(openWorst)}">${coin(openWorst)}</b><span>what the unsold stock alone can lose: ${coin(s.openDep)} deposits + ${coin(s.invested)} paid − ${coin(s.scrap)} vendor value. Your ${coin(s.sure)} banked${s.sure !== s.done ? ' and incoming' : ''} profit turns this into ${coin(s.worstCash)} overall</span></div>
+    <div><span>Profit banked covers</span><b class="big">${openWorst < 0 ? pct(s.sure / -openWorst) : '–'}</b><span>of that worst-case loss${openWorst < 0 && s.sure < -openWorst ? `; ${coin(-openWorst - s.sure)} more profit makes the whole book loss-proof` : openWorst < 0 ? '; the book can no longer end in a loss' : ''}</span></div>
     <div><span>Return on sold items</span><b class="big ${tone(soldProfit)}">${soldCost ? pct(soldProfit / soldCost) : '–'}</b><span>${coin(soldProfit)} profit on ${coin(soldCost)} paid; ${nSold ? coin(Math.round(soldProfit / nSold)) : '–'} per sale</span></div>
     <div><span>Return if everything listed sells</span><b class="big ${tone(s.openNet)}">${s.invested ? pct(s.openNet / s.invested) : '–'}</b><span>${coin(s.openNet)} on ${coin(s.invested)} of unsold stock</span></div>
     <div><span>Sell-through</span><b class="big">${closed ? pct(nSold / closed) : '–'}</b><span>${nSold} sold, ${nFail} failed, ${nOpen} still listed (${pct(nSold / d.trades.length)} of all rows sold so far)</span></div>
@@ -1526,7 +1623,7 @@ function undercutCell(t) {
 }
 // Mark several live auctions of one item as sold or failed at once: asks how many and, if listed at several prices, which one.
 function bulkMark(gi, status) {
-  const name = tradeGroups[gi], live = tradeData.trades.filter((t) => t.item === name && t.status === 'listed');
+  const name = tradeGroups[gi], live = tradeData.trades.filter((t) => t.item === name && t.status === 'listed' && !!t.pending === (tradeTab === 'coming')).sort((a, b) => a.created - b.created || a.id - b.id);
   const prices = [...new Map(live.map((t) => [t.list_price, live.filter((x) => x.list_price === t.list_price).length])).entries()].sort((a, b) => a[0] - b[0]);
   let price = prices[0][0];
   if (prices.length > 1) {
@@ -1539,7 +1636,7 @@ function bulkMark(gi, status) {
   const n = prompt(`How many ${name} at ${coin(price)} each ${status === 'sold' ? 'sold' : 'failed (expired or cancelled)'}? ${max} are live.`, String(max));
   if (n === null) return;
   const count = Math.round(+n); if (!(count >= 1 && count <= max)) { alert(`Type a number from 1 to ${max}.`); return; }
-  tradePost({ bulk: { item: name, list_price: price, count, status } });
+  tradePost({ markIds: live.filter((t) => t.list_price === price).slice(0, count).map((t) => t.id), status });
 }
 // Fill the add form from a watched item: current lowest buy price, and one copper under the lowest sell price.
 function logTradeFor(id, name) {
@@ -1576,7 +1673,7 @@ function ahLine(L) {
 let watchKeySeen = null;
 let tradeGroups = [];
 // My trades view state: which tab, which lots are open, and the lists the row buttons point into
-let tradeTab = ['open', 'sold', 'failed'].includes(localStorage.getItem('tradeTab')) ? localStorage.getItem('tradeTab') : 'open';
+let tradeTab = ['open', 'coming', 'sold', 'failed'].includes(localStorage.getItem('tradeTab')) ? localStorage.getItem('tradeTab') : 'open';
 let attnList = [], lotKeys = [], lotIds = [];
 const openLots = new Set();
 function setTradeTab(k) { tradeTab = k; localStorage.setItem('tradeTab', k); renderTrades(); }

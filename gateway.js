@@ -31,16 +31,17 @@ fs.writeFileSync(CFG, JSON.stringify(first, null, 2));
 const argPort = process.argv.indexOf('--port');
 const PORT = (argPort > 0 && +process.argv[argPort + 1]) || +process.env.PORT || +first.port || 8787;
 if (first.roleplay) for (const p of Object.values(PROFILES)) p.name = p.name.replace('PvE', 'Roleplay').replace('PvP', 'Roleplay PvP');
-let IDS = Object.keys(PROFILES).filter((id) => first.profiles.includes(id));
-if (!IDS.length) IDS = Object.keys(PROFILES);
-const FIRST = IDS[0];
+Object.keys(PROFILES).forEach((id, i) => { PROFILES[id].port = PORT + 10000 + i; });
+// A profile left out of "profiles" is not started or shown, and its data stays.
+const OFF = {}, on = Object.keys(PROFILES).filter((id) => first.profiles.includes(id));
+if (on.length) for (const id of Object.keys(PROFILES)) if (!on.includes(id)) { OFF[id] = PROFILES[id]; delete PROFILES[id]; }
+const IDS = Object.keys(PROFILES), FIRST = IDS[0];
 for (const id of IDS) { // region and realm type come from config.json, everything else in a profile is changed on the page
   const f = path.join(DIR, id, 'config.json'), [set, own] = HOMES[id], c = readJson(f) || { buy: own, sell: 'neutral', keepDays: 14 };
   c.home = { region: first.region === 'us' ? 'us' : 'eu', set: first.roleplay ? { B: 'D', A: 'E' }[set] : set };
   fs.mkdirSync(path.join(DIR, id), { recursive: true });
   fs.writeFileSync(f, JSON.stringify(c, null, 2));
 }
-IDS.forEach((id, i) => { PROFILES[id].port = PORT + 10000 + i; });
 let meta = { lastSeq: 0, chars: {} }; // chars: { character: profile }
 try { meta = { ...meta, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch { /* first run */ }
 const save = () => { fs.writeFileSync(FILE + '.tmp', JSON.stringify(meta, null, 2)); fs.renameSync(FILE + '.tmp', FILE); };
@@ -65,6 +66,7 @@ const call = async (id, p, body) => {
 };
 
 // ---- a pasted log goes to the profile of the character that made each entry ----
+const offMsg = (c) => `${c} plays on ${OFF[meta.chars[c]].name}, which is switched off, so nothing was added. Add "${meta.chars[c]}" to "profiles" in config.json, or give ${c} another profile under All profiles.`;
 let routing = Promise.resolve();
 const routeLog = (text) => (routing = routing.catch(() => {}).then(() => routeNow(text))); // one log at a time
 async function routeNow(text) {
@@ -80,6 +82,7 @@ async function routeNow(text) {
   }
   const needs = [...by.keys()].filter((c) => !Object.hasOwn(meta.chars, c));
   if (needs.length) return { needs };
+  for (const c of by.keys()) if (OFF[meta.chars[c]]) return { error: offMsg(c) };
   const parts = {}, seqs = lines.filter((l) => !/^[IP]:/.test(l)).map((l) => +l.split(':')[0]);
   for (const [who, l] of by) { const x = (parts[meta.chars[who]] ||= { who: [], lines: [] }); x.who.push(who); x.lines.push(...l); }
   for (const id of Object.keys(parts)) await call(id, '/api/version'); // all of them answer, or nothing is added
@@ -99,24 +102,26 @@ async function routeScan(text) {
   if (!who) return { error: 'That is not a price scan from the addon.' };
   if (!Object.hasOwn(meta.chars, who)) return { needs: [who] };
   const id = meta.chars[who];
+  if (OFF[id]) return { error: offMsg(who) };
   return { ...await call(id, '/api/live', { text }), who, profile: id };
 }
 
 // ---- figures of every profile side by side (worked out like the header of the page) ----
 async function totals() {
   const out = await Promise.all(IDS.map(async (id) => {
-    const p = PROFILES[id], d = await call(id, '/api/trades'), f = { id, name: p.name, color: p.color, done: 0, onSale: 0, open: 0, nSold: 0, nFail: 0, nOpen: 0, stock: 0 };
+    const p = PROFILES[id], d = await call(id, '/api/trades'), f = { id, name: p.name, color: p.color, done: 0, coming: 0, onSale: 0, open: 0, nSold: 0, nFail: 0, nOpen: 0, stock: 0 };
     for (const t of d.trades) {
       const q = t.qty || 1, cut = d.cuts[t.sell_house] ?? 0.05;
       const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : 0;
       if (t.status === 'sold') { f.done += net; f.nSold++; }
       else if (t.status === 'expired' || t.status === 'cancelled') { f.done -= t.deposit || 0; f.nFail++; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
-      else if (t.status === 'listed') { if (!t.pending) f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
+      else if (t.pending) f.coming += net; // sold, gold on its way
+      else if (t.status === 'listed') { f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
       else f.stock += (t.buy_price || 0) * q;
     }
     return f;
   }));
-  return { profiles: out, chars: meta.chars };
+  return { profiles: out, chars: meta.chars, off: Object.fromEntries(Object.entries(OFF).map(([id, p]) => [id, p.name])) };
 }
 
 // What happened lately in every profile, newest first.

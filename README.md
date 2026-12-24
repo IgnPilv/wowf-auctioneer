@@ -71,7 +71,14 @@ Shows what you have earned, what is still on sale, the deposits you could lose, 
 relisting. Type trades in by hand, or let the [addon](#in-game-addon) write them down for you.
 
 Sold something, but the gold is still on its way? With the addon, "Profit on its way" shows how much and when it arrives.
-It is added to "Profit so far" once you collect the mail.
+It is added to "Profit so far" once you collect the mail. These items no longer count as listed or owned, so you can see
+when to buy more.
+
+"Portfolio" shows what your trading gold has grown to: what your unsold items cost, how much gold is free to invest, and
+your profit, listings and sales for each day. Add the gold you started with, and note gold you put in or take out, so it
+never looks like profit or loss.
+
+![Portfolio: what the gold has grown to, where it is, and each day's profit](docs/screenshots/portfolio.png)
 
 "Recent activity" lists the last 14 days, with a search by item, character or auction house that adds up what it finds.
 
@@ -294,7 +301,7 @@ changed on the page.
 |---|---|---|
 | `region` | `eu` or `us`. | `eu` |
 | `roleplay` | Use the roleplay realms instead of the normal ones. | off |
-| `profiles` | Which profiles to run. | all four |
+| `profiles` | Which profiles to run, for example `["pve", "ally"]`. The others are not started or shown, and their data stays. | all four: `pve`, `ally`, `pvp`, `pvpa` |
 | `port` | Port of the page. `node gateway.js --port 9000` also works. The profiles use the ports from 10000 above it, on this computer only. | `8787` |
 | `host` | Address to answer on. `0.0.0.0` means every network this computer is on. | `127.0.0.1` |
 | `tailscale` | Also answer on this computer's Tailscale address. | off |
