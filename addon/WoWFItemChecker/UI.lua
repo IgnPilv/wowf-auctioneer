@@ -1,9 +1,10 @@
--- A "Copy log" button beside the mailbox and the auction house, "Scan prices" under it at the auction house, and the
--- boxes for copying text out and pasting the watched list in.
+-- An "Export" button beside the mailbox and the auction house, and the boxes for copying text out and pasting the
+-- watched list in. At the auction house Export scans the prices first, and "Scan prices" gives the prices alone.
 local ADDON, ns = ...
-local buttons, copy, paste, scanButton = {}, nil, nil, nil
+local buttons, copy, paste, afterScan = {}, nil, nil, nil
 
-local function showCopy(result, label, copied, isScan)
+-- again: what to do after a new watched list is pasted from this window; without it the window has no button for that.
+local function showCopy(result, label, copied, again)
   if not copy then
     copy = CreateFrame('Frame', 'WoWFAuctionLogCopy', UIParent, 'BasicFrameTemplateWithInset')
     copy:SetSize(420, 150)
@@ -32,11 +33,11 @@ local function showCopy(result, label, copied, isScan)
     copy.list:SetSize(170, 22)
     copy.list:SetPoint('BOTTOMRIGHT', -14, 12)
     copy.list:SetText('Paste new watched list')
-    copy.list:SetScript('OnClick', function() copy:Hide(); ns.OpenPaste() end)
+    copy.list:SetScript('OnClick', function() copy:Hide(); ns.OpenPaste(copy.again) end)
   end
-  copy.result, copy.copied = result, copied
+  copy.result, copy.copied, copy.again = result, copied, again
   copy.label:SetText(label)
-  if isScan then copy.list:Show() else copy.list:Hide() end
+  if again then copy.list:Show() else copy.list:Hide() end
   copy.box:SetText(result)
   copy:Show()
   copy.box:SetFocus()
@@ -55,8 +56,33 @@ end
 
 function ns.OpenLog(everything) ns.WithSold(function() openLog(everything) end) end
 
+-- Runs fn(answers, total, problem) after a price scan, or at once where none is possible. False: a scan is running already.
+local function scanFirst(fn)
+  if ns.ScanProgress() then return false end
+  if not ns.atAuction then return fn(0, 0) end
+  afterScan = fn
+  if not ns.StartScan() then afterScan = nil; fn(0, 0) end
+end
+-- One text with everything: prices of the open auction house, the log, stock, auctions and gold of every character.
+function ns.OpenFull(everything)
+  scanFirst(function(answers, total, problem)
+    ns.WithSold(function()
+      local result, n, copied = ns.FullText(everything)
+      if not result then return print('WoWF Auction Log: nothing recorded yet.') end
+      local prices = total > 0 and ('prices of %d of %d items'):format(answers, total) or ns.atAuction and 'no prices' or 'no new prices (only at the auction house)'
+      showCopy(result, ('%s%d log entries, stock, auctions and gold, %s. Press Ctrl+C now, then Ctrl+V anywhere on the WoWF Auctioneer page.%s'):format(problem and '|cffff6666' .. problem .. '|r ' or '', n, prices,
+        ns.atAuction and not ns.db.watched and ' For the prices of watched items, paste the watched list from the page once.' or ''), function()
+        copied()
+        ns.LogChanged()
+        print('WoWF Auction Log: copied. Now press Ctrl+V on the page.')
+      end, ns.atAuction and ns.OpenFull or nil)
+    end)
+  end)
+end
+
 ---------------------------------------------------------------- price scan
-function ns.OpenPaste()
+-- after: what to do once the list is saved, the full export unless told otherwise.
+function ns.OpenPaste(after)
   if not paste then
     paste = CreateFrame('Frame', 'WoWFAuctionLogPaste', UIParent, 'BasicFrameTemplateWithInset')
     paste:SetSize(420, 170)
@@ -81,7 +107,7 @@ function ns.OpenPaste()
     local function take(entered)
       local text = box:GetText() or ''
       if text == '' then
-        if entered then paste:Hide(); ns.Scan(true) end
+        if entered then paste:Hide(); paste.after() end
         return
       end
       if not entered and not text:match('END%d+%s*$') then return end -- still arriving
@@ -90,42 +116,215 @@ function ns.OpenPaste()
       paste:Hide()
       ns.ScanChanged()
       print(('WoWF Auction Log: %d watched items saved.'):format(n))
-      ns.Scan(true)
+      paste.after()
     end
     box:SetScript('OnEscapePressed', function() paste:Hide() end)
     box:SetScript('OnEnterPressed', function() take(true) end)
     box:SetScript('OnTextChanged', function(_, byPlayer) if byPlayer then paste.message:SetText(''); take(false) end end)
     paste.box = box
   end
+  paste.after = after or function() ns.OpenFull() end
   paste.message:SetText('')
   paste.box:SetText('')
   paste:Show()
   paste.box:SetFocus()
 end
 
+local function scanAnyway() ns.Scan(true) end
 function ns.Scan(withoutList)
   if ns.ScanProgress() then return end
-  if not (ns.db.watched or withoutList) then return ns.OpenPaste() end
-  if not ns.atAuction then return print('WoWF Auction Log: open the auction house, then press Scan prices.') end
+  if not (ns.db.watched or withoutList) then return ns.OpenPaste(scanAnyway) end
+  if not ns.atAuction then return print('WoWF Auction Log: open the auction house first.') end
   if ns.StartScan() == false then print('WoWF Auction Log: nothing to scan. You have nothing on auction and no watched list yet.') end
 end
 function ns.ScanFinished(text, answers, total, problem)
   ns.ScanChanged()
-  if not text then return print('WoWF Auction Log: ' .. (problem or 'No prices came back.') .. ' Press Scan prices to try again.') end
+  local fn = afterScan
+  afterScan = nil
+  if fn then return fn(answers, total, not text and (problem or 'No prices came back.') or problem) end
+  if not text then return print('WoWF Auction Log: ' .. (problem or 'No prices came back.') .. ' Type /wfc scan to try again.') end
   showCopy(text, ('%sPrices of %d of %d items. Press Ctrl+C now, then Ctrl+V anywhere on the WoWF Auctioneer page.'):format(problem and problem .. ' ' or '', answers, total), function()
+    for _, scan in pairs(ns.db.scans) do if scan.text == text then scan.copied = true end end -- the next Export need not carry them again
     print('WoWF Auction Log: prices copied. Now press Ctrl+V on the page.')
-  end, true)
+  end, scanAnyway)
 end
 function ns.ScanChanged()
-  if not scanButton then return end
   local done, total = ns.ScanProgress()
-  scanButton:SetText(done and ('Scanning %d of %d'):format(done, total) or ('Scan prices (%d)'):format(#ns.ScanItems()))
+  local busy = done and ('Scanning %d of %d'):format(done, total)
+  for _, b in pairs(buttons) do
+    b.export:SetText(busy or ('Export (%d new)'):format(ns.LogNew()))
+    if b.scan then b.scan:SetText(busy or 'Scan prices') end
+  end
 end
 
-function ns.LogChanged()
-  for _, b in pairs(buttons) do b:SetText(('Copy log (%d new)'):format(ns.LogNew())) end
-  ns.ScanChanged()
+---------------------------------------------------------------- work list from the page
+-- Shown only: nothing here buys, posts or cancels. The list is made by the WoWF Auctioneer page and arrives in Inbox.lua,
+-- which a program outside the game has to write: the addon cannot fetch anything. The game reads that file at login
+-- and on /reload. Without such a data link there is no list, and the panel says so.
+local work
+local LINK = 'This list is not made in game. It comes from the WoWF Auctioneer page through a data link on this computer (a program outside the game) and changes only on /reload. No link, no list. Clicking a row only searches the auction house for it.'
+local NO_LIST = '|cffff6666No list received.|r This panel needs a data link between this computer and the WoWF Auctioneer page: a program outside the game that fetches the list from the page and writes it to Inbox.lua in this addon\'s folder. The addon itself connects to nothing. The log, the price scan and Export to file work without it.'
+local COLORS = { Buy = '4da3ff', Reprice = 'ffb84d', List = '59d98c', Collect = '59d98c', Stop = 'ff6666' }
+local STALE = 3600 -- seconds after which the list is called old
+local W, H, FONT = 780, 720, 16 -- the panel's size, and the size of the letters in its rows
+local function sized(text, size)
+  local file, _, flags = text:GetFont()
+  if file then text:SetFont(file, size, flags) end
+  return text
 end
+
+local function coin(c)
+  if type(c) ~= 'number' then return '?' end
+  c = math.floor(c + 0.5)
+  local gold, silver, copper = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+  if gold > 0 then return ('%dg %ds %dc'):format(gold, silver, copper) elseif silver > 0 then return ('%ds %dc'):format(silver, copper) end
+  return ('%dc'):format(copper)
+end
+local function house(h) return type(h) == 'string' and (h:sub(1, 1):upper() .. h:sub(2) .. ' AH') or 'the auction house' end
+local function ago(t)
+  local d = math.max(0, GetServerTime() - t)
+  if d < 90 then return 'just now' elseif d < 5400 then return ('%d min ago'):format(math.floor(d / 60)) end
+  return ('%.1f hours ago'):format(d / 3600)
+end
+local function length(r) return type(r.hours) == 'number' and (', %dh'):format(r.hours) or '' end
+
+-- The lists of this character's profile, or all of them if the page does not know the character.
+function ns.WorkLists()
+  local box = WoWFItemCheckerInbox
+  if type(box) ~= 'table' or type(box.lists) ~= 'table' or type(box.made) ~= 'number' then return end
+  local me, mine = UnitName('player'), {}
+  for _, l in ipairs(box.lists) do
+    for _, c in ipairs(type(l.chars) == 'table' and l.chars or {}) do if c == me then mine[#mine + 1] = l break end end
+  end
+  return #mine > 0 and mine or box.lists, box.made
+end
+function ns.WorkCount()
+  local n = 0
+  for _, l in ipairs(ns.WorkLists() or {}) do n = n + #(type(l.rows) == 'table' and l.rows or {}) end
+  return n
+end
+
+local function describe(r)
+  local a, lines = r.action, {}
+  if a == 'Buy' then
+    lines[1] = ('Buy on %s up to %s (lowest now %s)'):format(house(r.buyHouse), coin(r.buyMax), coin(r.buyNow))
+    lines[2] = ('Relist on %s at %s%s'):format(house(r.sellHouse), coin(r.sellAt), length(r))
+    lines[3] = ('Up to %d, about %s profit each. %s'):format(r.qty or 1, coin(r.each), r.note or '')
+  elseif a == 'Reprice' then
+    lines[1] = ('%d on %s at %s, lowest is %s'):format(r.qty or 1, house(r.sellHouse), coin(r.yours), coin(r.lowest))
+    lines[2] = ('Cancel and relist on %s at %s%s'):format(house(r.sellHouse), coin(r.sellAt), length(r))
+    lines[3] = ('Still %s profit each, cancelling costs %s'):format(coin(r.each), coin(r.cost))
+  elseif a == 'List' then
+    lines[1] = ('%d in your bags'):format(r.qty or 1)
+    lines[2] = ('List on %s at %s%s, about %s profit each'):format(house(r.sellHouse), coin(r.sellAt), length(r), coin(r.each))
+  elseif a == 'Collect' then
+    lines[1] = ('%d ran out on %s'):format(r.qty or 1, house(r.sellHouse))
+    lines[2] = 'Collect the mail, then Export to file: the page prices the relist from that.'
+  else
+    lines[1] = ('%d on %s%s'):format(r.qty or 1, house(r.sellHouse), r.yours and (' at ' .. coin(r.yours)) or '')
+    lines[2] = r.note or 'Buy no more.'
+  end
+  return ('|cff%s%s|r  %s'):format(COLORS[a] or 'ffffff', tostring(a), tostring(r.name)), table.concat(lines, '\n')
+end
+
+-- One search per click, in the auction house's own search box.
+local function searchFor(name)
+  local bar = AuctionHouseFrame and AuctionHouseFrame:IsShown() and AuctionHouseFrame.SearchBar
+  if not (bar and bar.SearchBox and bar.StartSearch) then return print('WoWF Auction Log: open the auction house to search for ' .. name .. '.') end
+  if not pcall(function() bar.SearchBox:SetText(name); bar:StartSearch() end) then print('WoWF Auction Log: search for ' .. name .. ' yourself.') end
+end
+
+local function workRow(i)
+  local row = work.rows[i]
+  if row then return row end
+  row = CreateFrame('Button', nil, work.content)
+  row.text = sized(row:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight'), FONT)
+  row.text:SetPoint('TOPLEFT', 6, -8)
+  row.text:SetWidth(W - 80)
+  row.text:SetJustifyH('LEFT')
+  row.text:SetSpacing(4)
+  row:SetHighlightTexture('Interface\\QuestFrame\\UI-QuestTitleHighlight', 'ADD')
+  row:SetScript('OnClick', function(self) if self.item then searchFor(self.item) end end)
+  work.rows[i] = row
+  return row
+end
+
+local function fillWork()
+  for _, row in ipairs(work.rows) do row:Hide() end
+  local lists, made = ns.WorkLists()
+  if not lists then
+    work.status:SetText(NO_LIST)
+    work.content:SetHeight(10)
+    return
+  end
+  local times = {}
+  for h, t in pairs(type(lists[1].pricesAt) == 'table' and lists[1].pricesAt or {}) do times[#times + 1] = ('%s %s'):format(tostring(h), date('%H:%M', t)) end
+  table.sort(times)
+  local status = ('Received from the page %s. Prices: %s.'):format(ago(made), #times > 0 and table.concat(times, ', ') or 'time unknown')
+  if GetServerTime() - made > STALE then status = '|cffff6666' .. status .. ' This is old: the data link may not be running, and prices move. Check it, then /reload.|r' end
+  work.status:SetText(status)
+  local y, n = 0, 0
+  local function add(text, item)
+    n = n + 1
+    local row = workRow(n)
+    row.item = item
+    row.text:SetText(text)
+    local h = row.text:GetStringHeight() + 16
+    row:ClearAllPoints()
+    row:SetPoint('TOPLEFT', 0, -y)
+    row:SetSize(W - 64, h)
+    row:Show()
+    y = y + h
+  end
+  for _, l in ipairs(lists) do
+    local rows = type(l.rows) == 'table' and l.rows or {}
+    if #lists > 1 then add(('|cffffd100%s|r'):format(tostring(l.profile))) end
+    if #rows == 0 then add('Nothing to do right now.') end
+    for _, r in ipairs(rows) do
+      local title, body = describe(r)
+      add(title .. '\n' .. body, r.name)
+    end
+  end
+  work.content:SetHeight(math.max(10, y))
+end
+
+function ns.OpenWork()
+  if not work then
+    work = CreateFrame('Frame', 'WoWFAuctionLogWork', UIParent, 'BasicFrameTemplateWithInset')
+    work:SetSize(W, H)
+    work:SetClampedToScreen(true)
+    work:SetPoint('CENTER')
+    work:SetFrameStrata('DIALOG')
+    work:EnableMouse(true)
+    work:SetMovable(true)
+    work:RegisterForDrag('LeftButton')
+    work:SetScript('OnDragStart', work.StartMoving)
+    work:SetScript('OnDragStop', work.StopMovingOrSizing)
+    local title = work:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight')
+    title:SetPoint('TOP', 0, -5)
+    title:SetText('WoWF Auction Log: work list from the page')
+    work.link = sized(work:CreateFontString(nil, 'OVERLAY', 'GameFontNormal'), FONT - 2)
+    work.link:SetPoint('TOPLEFT', 16, -34)
+    work.link:SetWidth(W - 32)
+    work.link:SetJustifyH('LEFT')
+    work.link:SetText(LINK)
+    work.status = sized(work:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight'), FONT - 1)
+    work.status:SetPoint('TOPLEFT', work.link, 'BOTTOMLEFT', 0, -10)
+    work.status:SetWidth(W - 32)
+    work.status:SetJustifyH('LEFT')
+    local scroll = CreateFrame('ScrollFrame', nil, work, 'UIPanelScrollFrameTemplate')
+    scroll:SetPoint('TOPLEFT', work.status, 'BOTTOMLEFT', 0, -10)
+    scroll:SetPoint('BOTTOMRIGHT', -36, 14)
+    work.content = CreateFrame('Frame', nil, scroll)
+    work.content:SetSize(W - 64, 10)
+    scroll:SetScrollChild(work.content)
+    work.rows = {}
+  end
+  fillWork()
+  work:Show()
+end
+
+ns.LogChanged = ns.ScanChanged
 
 function ns.ShowButton(parent)
   if not parent then return end
@@ -133,25 +332,55 @@ function ns.ShowButton(parent)
     local b = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
     b:SetSize(140, 22)
     b:SetPoint('TOPLEFT', parent, 'TOPRIGHT', 4, -4)
-    b:SetScript('OnClick', function() ns.OpenLog() end)
-    buttons[parent] = b
+    b:SetScript('OnClick', function() ns.OpenFull() end)
+    buttons[parent] = { export = b }
+    local last = b
     if parent == AuctionHouseFrame then
-      scanButton = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
-      scanButton:SetSize(140, 22)
-      scanButton:SetPoint('TOPLEFT', b, 'BOTTOMLEFT', 0, -4)
-      scanButton:SetScript('OnClick', function() ns.Scan() end)
+      last = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
+      last:SetSize(140, 22)
+      last:SetPoint('TOPLEFT', b, 'BOTTOMLEFT', 0, -4)
+      last:SetScript('OnClick', function() ns.Scan() end)
+      buttons[parent].scan = last
     end
+    local s = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
+    s:SetSize(140, 22)
+    s:SetPoint('TOPLEFT', last, 'BOTTOMLEFT', 0, -4)
+    s:SetText('Export to file')
+    s:SetScript('OnClick', function() ns.Export() end)
+    local w = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
+    w:SetSize(140, 22)
+    w:SetPoint('TOPLEFT', s, 'BOTTOMLEFT', 0, -4)
+    w:SetText(ns.WorkLists() and ('Work list (%d)'):format(ns.WorkCount()) or 'Work list (no link)')
+    w:SetScript('OnClick', function() ns.OpenWork() end)
   end
   ns.LogChanged()
+end
+
+-- Export to file: the game writes the saved variables, with the texts from ns.SaveOut, to disk on a reload. An addon may
+-- not reload from a button click, only from something typed, so the button puts /reload in the chat box and Enter does
+-- the rest; /wfc export reloads at once. The addon only writes the file. Getting it to the page is up to whoever
+-- reads it; without such a program, use Export. At the auction house the button scans the prices first.
+function ns.Export(typed)
+  if ns.ScanProgress() then return print('WoWF Auction Log: wait for the price scan to finish, then export.') end
+  if typed then return ReloadUI() end
+  scanFirst(function(_, _, problem) ns.WithSold(function()
+    if problem then print('WoWF Auction Log: ' .. problem .. ' The export has the prices that did come back.') end
+    local open = ChatFrameUtil and ChatFrameUtil.OpenChat or ChatFrame_OpenChat
+    if open and pcall(open, '/reload') then print('WoWF Auction Log: press Enter to reload. The game then writes the export to the saved variables file.')
+    else print('WoWF Auction Log: type /reload. The game then writes the export to the saved variables file.') end
+  end) end)
 end
 
 SLASH_WOWFITEMCHECKER1 = '/wfc'
 SlashCmdList.WOWFITEMCHECKER = function(msg)
   msg = (msg or ''):lower():match('^%s*(.-)%s*$')
-  if msg == 'all' then ns.OpenLog(true)
+  if msg == 'all' then ns.OpenFull(true)
+  elseif msg == 'log' then ns.OpenLog()
   elseif msg == 'scan' then ns.Scan()
   elseif msg == 'list' then ns.OpenPaste()
+  elseif msg == 'export' then ns.Export(true)
+  elseif msg == 'work' then ns.OpenWork()
   elseif msg == 'info' then
     print(('WoWF Auction Log: %d entries recorded since %s, %d not copied yet. Last error: %s'):format(#ns.db.log, date('%Y-%m-%d %H:%M', ns.db.logStart), ns.LogNew(), tostring(ns.lastError)))
-  else ns.OpenLog() end
+  else ns.OpenFull() end
 end

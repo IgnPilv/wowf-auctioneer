@@ -1,6 +1,6 @@
 -- WoWF Auction Log: writes down every purchase, listing and cancel at the auction house, and every sale, expiry and
 -- purchase mail when it is collected, on every character of this account. It only listens to what the player does.
--- The Scan prices button also looks up the current lowest price of the watched and listed items.
+-- Export also looks up the current lowest price of the watched and listed items.
 local ADDON, ns = ...
 local AH = C_AuctionHouse
 local HOURS = { 2, 8, 24 }
@@ -349,22 +349,90 @@ local function stockLines(out)
   end
 end
 
+---------------------------------------------------------------- how much gold each character has
+-- The gold in hand, and gold one of the player's own characters sent that is not collected yet, so it is never missing
+-- while it travels. ns.db.gold[<character>] = { amount, mail = <seen in the mailbox>, got = <the same mails, counted> }
+local sending -- the gold in the mail that is being sent
+local function short(name) return (clean(name):match('^[^-]*'):gsub(':', ' '):lower()) end
+local function isOwn(name)
+  for _, t in ipairs({ ns.db.stock, ns.db.gold }) do for who in pairs(t) do if short(who) == short(name) then return true end end end
+  return false
+end
+local function myGold()
+  local who = UnitName('player')
+  if not (ns.db and ns.db.gold and who) or secret(who) then return end
+  ns.db.gold[who] = ns.db.gold[who] or {}
+  return ns.db.gold[who], who
+end
+local function saveGold()
+  local g, now = myGold(), GetMoney()
+  if g and not secret(now) and type(now) == 'number' then g.amount = now end
+end
+local function onSendMail(to)
+  local amount = GetSendMailMoney and GetSendMailMoney()
+  sending = nil
+  if to and not secret(to, amount) and (amount or 0) > 0 and isOwn(to) then sending = { to = short(to), amount = amount } end
+end
+local function mailSent()
+  if sending then sending.at = GetServerTime(); table.insert(ns.db.sent, sending) end
+  sending = nil
+end
+-- Gold from an own character is on its way until it shows up in this mailbox; from then on the mailbox itself tells.
+local function saveMailGold()
+  local g, who = myGold()
+  if not g then return end
+  local shown, total = GetInboxNumItems()
+  local sum, got = 0, {}
+  for i = 1, shown or 0 do
+    local _, _, sender, _, cash, cod = GetInboxHeaderInfo(i)
+    if secret(sender, cash, cod) then return end
+    if sender and (cash or 0) > 0 and (cod or 0) == 0 and not GetInboxInvoiceInfo(i) and isOwn(sender) then
+      local key = short(sender) .. '|' .. num(cash)
+      sum, got[key] = sum + cash, (got[key] or 0) + 1
+      if got[key] > (g.got and g.got[key] or 0) then
+        for n, x in ipairs(ns.db.sent) do if x.to == short(who) and x.amount == cash then table.remove(ns.db.sent, n) break end end
+      end
+    end
+  end
+  g.mail, g.got = sum, got
+  if (total or 0) <= (shown or 0) then -- nothing is hidden: what was sent hours ago and is not here has been taken out
+    for n = #ns.db.sent, 1, -1 do
+      if ns.db.sent[n].to == short(who) and GetServerTime() - ns.db.sent[n].at > 2 * 3600 then table.remove(ns.db.sent, n) end
+    end
+  end
+end
+-- G:<character>:<read at>:<gold in hand>:<own gold on its way or in the mailbox>   All in copper.
+local function goldLines(out)
+  if posts[1] or takes[1] then return end -- gold moved a moment ago, and what for is not in the log yet
+  saveGold()
+  for who, g in pairs(ns.db.gold) do
+    local mail = g.mail or 0
+    for _, x in ipairs(ns.db.sent) do if x.to == short(who) then mail = mail + x.amount end end
+    if g.amount then out[#out + 1] = table.concat({ 'G', (clean(who):gsub(':', ' ')), num(GetServerTime()), num(g.amount), num(mail) }, ':') end
+  end
+end
+
 ---------------------------------------------------------------- sold auctions whose gold is still on its way
 -- The game lists them under My Auctions until the mail comes, about an hour later. The list is asked for when the auction
 -- house opens and again before the log is copied; it is kept per character and auction house, with the time it was read.
-local ownedAt, afterOwned, askOwned = 0, nil, nil
+-- The auctions still up are kept with it, so the page can compare them with its own and tell when the two differ.
+local ownedAt, ownedSeq, afterOwned, askOwned = 0, nil, nil, nil
 local function saveSold()
-  ownedAt = GetTime()
-  local who, now, sold = UnitName('player'), GetServerTime(), {}
+  ownedAt, ownedSeq = GetTime(), ns.db.seq
+  local who, now, sold, up = UnitName('player'), GetServerTime(), {}, {}
   if not (ns.atAuction and who) or secret(who) then return end
   for _, a in ipairs(AH.GetOwnedAuctions() or {}) do
-    if a.itemKey and not secret(a.status, a.quantity, a.buyoutAmount, a.bidAmount, a.timeLeftSeconds) and a.status == Enum.AuctionStatus.Sold then
-      local amount = (a.buyoutAmount or 0) > 0 and a.buyoutAmount or a.bidAmount
+    local amount = not secret(a.buyoutAmount, a.bidAmount) and ((a.buyoutAmount or 0) > 0 and a.buyoutAmount or a.bidAmount) or nil
+    if not a.itemKey or secret(a.itemKey.itemID, a.status, a.quantity, a.buyoutAmount, a.bidAmount, a.timeLeftSeconds, a.auctionID) then
+      up = nil -- a list with holes is no use for comparing
+    elseif a.status ~= Enum.AuctionStatus.Sold then
+      if up then up[#up + 1] = { a.itemKey.itemID, a.quantity or 1, amount or 0, a.auctionID } end
+    else
       if amount then sold[#sold + 1] = { a.itemKey.itemID, a.quantity or 1, amount, now + (a.timeLeftSeconds or 3600), a.auctionID } end
     end
   end
   ns.db.sold[who] = ns.db.sold[who] or {}
-  ns.db.sold[who][ns.logHouse] = { at = now, items = sold }
+  ns.db.sold[who][ns.logHouse] = { at = now, items = sold, up = up }
 end
 local function ownedReady()
   local fn = afterOwned
@@ -373,7 +441,7 @@ local function ownedReady()
 end
 -- Calls fn once the list is fresh, or after 2 seconds without an answer.
 function ns.WithSold(fn)
-  if not ns.atAuction or GetTime() - ownedAt < 5 or ns.ScanProgress() then return fn() end
+  if not ns.atAuction or GetTime() - ownedAt < 5 and ownedSeq == ns.db.seq or ns.ScanProgress() then return fn() end
   afterOwned, askOwned = fn, { now = true, till = GetTime() + 2 }
 end
 local function soldTick()
@@ -393,27 +461,71 @@ local function soldLines(out)
   end
 end
 
+-- A:<character>:<house>:<read at>:<item>=<number>/<price>/<auction>,... the auctions still up
+local function upLines(out)
+  if posts[1] then return end -- one was posted a moment ago and is not in the log yet
+  for who, houses in pairs(ns.db.sold) do
+    for house, s in pairs(houses) do
+      if s.up then
+        local items = {}
+        for _, x in ipairs(s.up) do items[#items + 1] = ('%s=%s/%s/%s'):format(num(x[1]), num(x[2]), num(x[3]), num(x[4])) end
+        out[#out + 1] = table.concat({ 'A', (clean(who):gsub(':', ' ')), house, num(s.at), table.concat(items, ',') }, ':')
+      end
+    end
+  end
+end
+
 ---------------------------------------------------------------- the text for the page
--- WFA1;<time the log started>;<event>;...;<what each character has>;...;<sold, gold on its way>;...;END<count>
-function ns.LogText(everything)
+-- WFA1;<time the log started>;<event>;...;<what each character has>;...;<sold, gold on its way>;...;<still up>;...;<gold>;...;END<count>
+function ns.LogText(everything, since)
+  if mailbox and takes[1] then pcall(settle, false) end
   local db, out = ns.db, {}
-  local from = not everything and db.copiedAt and db.copiedAt - OVERLAP or 0
+  local from = since or (not everything and db.copiedAt and db.copiedAt - OVERLAP or 0)
   for _, line in ipairs(db.log) do
     local seq, t = line:match('^(%d+):[^:]+:(%d+):')
-    if tonumber(t) >= from or tonumber(seq) > (db.copiedSeq or 0) then out[#out + 1] = line end
+    if tonumber(t) >= from or not since and tonumber(seq) > (db.copiedSeq or 0) then out[#out + 1] = line end
   end
   local events = #out
   if stale.bags then pcall(refreshStock) end
   stockLines(out)
   soldLines(out)
+  upLines(out)
+  goldLines(out)
   if #out == 0 then return end
   return ('WFA1;%s;%s;END%d'):format(num(db.logStart), table.concat(out, ';'), #out), events, db.seq
+end
+-- Export to file: the same texts the copy boxes give, kept in the saved variables (outLog, outPrices), which the game
+-- writes to disk on /reload and on logout. Any program may read them from there; the addon itself sends nothing anywhere.
+-- outLog holds the last OUT_DAYS days, so a reader that missed one export gets it with the next; the page never adds
+-- an entry twice. Nothing is marked as copied.
+local OUT_DAYS = 3
+function ns.SaveOut()
+  local db = ns.db
+  if not db then return end
+  local ok, text = pcall(ns.LogText, false, GetServerTime() - OUT_DAYS * 86400)
+  db.outLog = ok and text or nil
+  db.outAt, db.outN = GetServerTime(), (db.outN or 0) + 1
+end
+-- Everything in one text: the log, then the newest price scan of each auction house that was not copied yet. The two
+-- parts are the same texts as on their own, with a space between them.
+function ns.FullText(everything)
+  local log, events, upTo = ns.LogText(everything)
+  local parts, scans = { log }, {}
+  for house, s in pairs(ns.db.scans) do
+    if GetServerTime() - s.at > 20 * 3600 then ns.db.scans[house] = nil -- the page takes no prices older than a day
+    elseif everything or not s.copied then parts[#parts + 1] = s.text; scans[#scans + 1] = s end
+  end
+  if #parts == 0 then return end
+  return table.concat(parts, ' '), events or 0, function()
+    if upTo then ns.LogCopied(upTo) end
+    for _, s in ipairs(scans) do s.copied = true end
+  end
 end
 function ns.LogCopied(upTo) ns.db.copiedAt, ns.db.copiedSeq = GetServerTime(), upTo end
 function ns.LogNew() return ns.db and ns.db.seq and ns.db.seq - (ns.db.copiedSeq or 0) or 0 end
 
 ---------------------------------------------------------------- current prices of the watched and listed items
--- Started by the player with the Scan prices button. It only searches: it never buys, bids, posts or cancels.
+-- Started by the player with the Export button, or with /wfc scan. It only searches: it never buys, bids, posts or cancels.
 local BATCH = 100         -- more items than this in one request can disconnect the player
 local ANSWER_TIMEOUT = 10 -- seconds to wait for the auction house to answer
 local READY_TIMEOUT = 30  -- seconds to wait for the game to allow another request
@@ -463,6 +575,10 @@ local function finish(problem)
     out[#out + 1] = r and ('%d:%s:%s'):format(it.id, num(r.price or 0), num(r.price and r.qty or 0)) or it.id .. '::'
   end
   local text = answers > 0 and ('WFP1;%s;%s;%s;%s;END%d'):format(clean(UnitName('player')), s.house, num(s.at), table.concat(out, ';'), #out)
+  if text then
+    ns.db.outPrices = text -- kept for SaveOut
+    ns.db.scans[s.house] = { text = text, at = s.at } -- kept for the next export, also one on another character
+  end
   ns.ScanFinished(text, answers, #out, problem)
 end
 local function send(kind) scan.want, scan.wantSince, scan.awaiting = kind, GetTime(), false end
@@ -596,6 +712,8 @@ function on.ADDON_LOADED(name)
   db.list = nil -- left over from the price check of version 0.2
   db.log, db.seq, db.logStart = db.log or {}, db.seq or 0, db.logStart or GetServerTime()
   db.stock, db.sold = db.stock or {}, db.sold or {}
+  db.gold, db.sent = db.gold or {}, db.sent or {}
+  db.scans = db.scans or {}
   ns.db = db
   -- a new session name each time, so ids stay unique even if a crash lost the last events
   session, counter = base36(GetServerTime()) .. base36(math.random(0, 1295)), 0
@@ -609,17 +727,19 @@ function on.ADDON_LOADED(name)
   hook(AH, 'ConfirmPostCommodity', function(l, d, q, unit) onPost(true, true, l, d, q, unit) end)
   hook(AH, 'CancelAuction', onCancel)
   for _, fn in ipairs({ 'SendBrowseQuery', 'SearchForItemKeys', 'SearchForFavorites' }) do hook(AH, fn, otherSearch) end
+  hook(nil, 'SendMail', onSendMail)
   hook(nil, 'TakeInboxMoney', function(i) onTake('money', i) end)
   hook(nil, 'TakeInboxItem', function(i, a) onTake('item', i, a) end)
   hook(nil, 'AutoLootMailItem', function(i) onTake('all', i) end)
 end
-function on.PLAYER_ENTERING_WORLD() money = GetMoney(); stale.bags = true end
+function on.PLAYER_ENTERING_WORLD() money = GetMoney(); saveGold(); stale.bags = true end
 function on.BAG_UPDATE_DELAYED() stale.bags, stale.bank = true, bankOpen end
 function on.BANKFRAME_OPENED() bankOpen, stale.bank = true, true end
 function on.PLAYERBANKSLOTS_CHANGED() stale.bank = true end
 function on.BANKFRAME_CLOSED() bankOpen, stale.bank = false, nil end
 function on.PLAYER_MONEY()
   local now = GetMoney()
+  saveGold()
   local d = now - (money or now)
   money = now
   if d < 0 then return goldSpent(-d) end
@@ -639,7 +759,9 @@ function on.COMMODITY_PURCHASE_FAILED() cp = nil end
 on.AUCTION_HOUSE_AUCTION_CREATED = auctionCreated
 on.AUCTION_CANCELED = canceled
 function on.MAIL_SHOW() money = GetMoney(); if closing then settle(true) end; closing, mailbox = nil, true; wipe(takes); wipe(gains); inbox = readInbox(); seen = tally(inbox); if ns.ShowButton then ns.ShowButton(MailFrame) end end
-function on.MAIL_INBOX_UPDATE() if mailbox then mailboxChanged(); stale.mail = true end end
+on.MAIL_SEND_SUCCESS = mailSent
+function on.MAIL_FAILED() sending = nil end
+function on.MAIL_INBOX_UPDATE() if mailbox then mailboxChanged(); saveMailGold(); stale.mail = true end end
 function on.MAIL_CLOSED()
   if mailbox then closing = GetTime() end -- the last gold or item may still be arriving
   mailbox = false
@@ -648,6 +770,7 @@ end
 function on.PLAYER_LOGOUT()
   while posts[1] do finishPost(1) end
   settle(true)
+  ns.SaveOut()
 end
 f:SetScript('OnEvent', function(_, event, ...)
   local ok, err = pcall(on[event], ...)
@@ -659,7 +782,7 @@ local wait, stockWait = 0, 0
 f:SetScript('OnUpdate', function(_, dt)
   if scan then
     local ok, err = pcall(scanTick)
-    if not ok then ns.lastError = tostring(err); scan = nil; ns.ScanChanged() end
+    if not ok then ns.lastError = tostring(err); scan = nil; ns.ScanFinished(nil, 0, 0, 'The price scan stopped with an error.') end
   end
   if askOwned then
     local ok, err = pcall(soldTick)
