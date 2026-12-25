@@ -62,7 +62,7 @@ figure at the top for the details, day by day. Note gold you put in or take out,
 
 ![Your gold: what it is worth, where it is and each day's result](docs/screenshots/gold.png)
 
-Under **More** you also find what is in your bags, profit by item, and downloads of your trades and gold for a spreadsheet.
+The **More** menu also has what is in your bags, profit by item, and downloads of your trades and gold for a spreadsheet.
 
 ![Profit by item](docs/screenshots/profit.png)
 
@@ -176,8 +176,8 @@ You can start without it and add it later.
    - **Intended Use:** for example "Personal tool that reads auction house data".
 4. Save it, then copy the **Client ID** and the **Client Secret**. Keep the secret somewhere safe, as it may not be
    shown again.
-5. On the app's page open **More**, then **Settings**. Under **Blizzard price data** paste both and press
-   **Save and test**. It should say "all fine". If the sign-in fails, wait 15 minutes: a new client can take that long to work.
+5. On the app's page open **More**, then **Settings**. Paste both below **Blizzard price data** and
+   press **Save and test**. It should say "all fine". If the sign-in fails, wait 15 minutes: a new client can take that long to work.
 
 Blizzard changes its website now and then, so names there may differ slightly.
 
@@ -243,7 +243,8 @@ items you watch and those you have on auction.
    **Paste new watched list**, and press **Ctrl+V**. The addon remembers it. Do this again when you watch new items.
 2. After that, just press **Export**. Keep the auction house open and do not search until it is done. It scans the
    auction house you are at, so go to the other one for its prices.
-3. The pasted prices are used until the next hourly scan of that auction house.
+3. Want only the prices? Press **Scan prices**, below **Export**. It gives the prices alone, without the log.
+4. The pasted prices are used until the next hourly scan of that auction house.
 
 ### Work list in game
 
@@ -252,9 +253,7 @@ items you watch and those you have on auction.
 by itself:
 
 - The panel stays empty ("no link") because nothing carries the list from the page to the addon. That would take a
-  separate program on your computer, **which is not included here**. It would have to write the list from
-  `http://localhost:8787/profiles/worklist.lua` into the addon's `Inbox.lua`. The game reads that file at login and on
-  `/reload`.
+  separate program on your computer, **which is not included here**.
 - The saved file also just stays on your computer unless such a program reads it.
 - Blizzard's rules are unclear about programs that read the game's saved files. If you write or use one, that is at your
   own risk.
@@ -268,7 +267,7 @@ Export with copy and paste works fully without any of this. Clicking a row in th
 | `/wfc` | Export: everything new in one text. Scans prices first at the auction house |
 | `/wfc all` | The same with everything recorded, not only what is new |
 | `/wfc log` | Only the log, without a price scan |
-| `/wfc scan` | Only the prices |
+| `/wfc scan` | Only the prices, like the **Scan prices** button |
 | `/wfc list` | Opens the box for the watched list |
 | `/wfc work` | Opens the work list |
 | `/wfc export` | Reloads the game at once, which saves the export to the file |
