@@ -35,10 +35,11 @@ dialog{background:var(--p);color:var(--ink);border:1px solid var(--line);border-
 .hb{padding:2px 12px 8px}.hb p{margin:6px 0 3px}.hbars{position:relative;display:grid;grid-template-columns:repeat(24,1fr);gap:1px;height:46px;background:linear-gradient(var(--line),var(--line)) 0 50%/100% 1px no-repeat}.hbars div{position:relative}.hbars div.in{background:#ffffff14}.hbars div.nw{box-shadow:inset 0 -2px 0 var(--ink)}.hbars i{position:absolute;left:1px;right:1px;border-radius:1px}
 .lot td{cursor:pointer}.lot:hover td{background:var(--p2)}#toast{position:fixed;left:50%;bottom:70px;transform:translateX(-50%);background:var(--ink);color:#111;border-radius:6px;padding:9px 14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;z-index:9}#toast.on{opacity:1}
 .star{color:#f2d675}
-@media(max-width:1250px) and (min-width:861px){#desk{grid-template-columns:minmax(0,1fr) 380px}.c-sp,.c-wn{display:none}}
+.wh{color:var(--h);font-size:12px;font-weight:400;text-decoration:none;white-space:nowrap;flex:none}.wh:hover{text-decoration:underline}
+@media(max-width:1250px) and (min-width:861px){#desk{grid-template-columns:minmax(0,1fr) 380px}.c-sp,.c-wn{display:none}#grid .nm span{max-width:190px}}
 @media(max-width:860px){body{font-size:14px}#desk{display:block;background:var(--bg)}#desk .pn,#low{height:100%}#low{display:block}#desk>*,#low>*{display:none}#desk[data-v=grid] #gridp,#desk[data-v=item] #item,#desk[data-v=tape] #tapep,#desk[data-v=acct] #acctp{display:flex}#desk[data-v=tape] #low,#desk[data-v=acct] #low{display:block}
 #tabs{display:grid;grid-template-columns:repeat(5,1fr);background:var(--p);border-top:1px solid var(--line);flex:none}#tabs button{min-height:52px;color:var(--mute);border-radius:0;font-size:15px}#tabs .on{color:var(--ink);font-weight:600;box-shadow:inset 0 3px 0 var(--h)}
-.c-sg,.c-tg,.c-mi,.c-qt,.c-pd,.c-hl,.c-spd,.c-wn,.c-sp,.c-lo{display:none}.sub{display:block;margin-top:4px;color:var(--mute);font-size:13px}td{padding:9px 10px}.nm span{max-width:none;white-space:normal}.nm{font-weight:600}#grid td:first-child{white-space:normal;width:100%}.hd button,.b{min-height:40px}#acct .rt{display:none}select,.fb input,.fm input,.fm select,textarea{font-size:16px!important;height:40px}textarea{height:110px}.db td,.db th{padding:8px 7px}dialog{width:100vw!important;max-width:none;height:100dvh;max-height:none;border:0;border-radius:0;margin:0}.dh{padding:12px 14px}.c-x{display:none}.hd{flex-wrap:nowrap}.hd input{order:-1;margin:0 4px 0 0;width:104px;height:40px;font-size:16px}th button{min-height:36px}.tp{padding:10px;grid-template-columns:46px 62px minmax(0,1fr) auto}.lv{height:32px;align-items:center}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}.kv b{font-size:16px}h2 button{min-height:36px;padding:0 12px}.dy{padding:6px 12px}}
+.c-sg,.c-tg,.c-mi,.c-qt,.c-pd,.c-hl,.c-spd,.c-wn,.c-sp,.c-lo{display:none}.sub{display:block;margin-top:4px;color:var(--mute);font-size:13px}td{padding:9px 10px}.nm span{max-width:none;white-space:normal}.nm{font-weight:600}#grid td:first-child{white-space:normal;width:100%}.hd button,.b{min-height:40px}#acct .rt{display:none}select,.fb input,.fm input,.fm select,textarea{font-size:16px!important;height:40px}textarea{height:110px}.db td,.db th{padding:8px 7px}dialog{width:100vw!important;max-width:none;height:100dvh;max-height:none;border:0;border-radius:0;margin:0}.dh{padding:12px 14px}.c-x{display:none}.wh{font-size:13px;padding:8px 6px;margin:-8px 0}.hd{flex-wrap:nowrap}.hd input{order:-1;margin:0 4px 0 0;width:104px;height:40px;font-size:16px}th button{min-height:36px}.tp{padding:10px;grid-template-columns:46px 62px minmax(0,1fr) auto}.lv{height:32px;align-items:center}.kv{grid-template-columns:repeat(2,minmax(0,1fr))}.kv b{font-size:16px}h2 button{min-height:36px;padding:0 12px}.dy{padding:6px 12px}}
 </style></head><body>
 <div id="acct"></div>
 <div id="desk" data-v="grid">
@@ -63,7 +64,7 @@ function buyable(x,c){const F=FL.get(x.id),k=1-(T.cuts[c.sell]??.05);x.ck=1;x.sg
  const p=Math.min(x.s,F.avgSold);x.edge=p*k-x.h;x.tgt=p*k/1.15;
  if(x.edge<=0||x.tgt<x.h){x.tgt=null;x.why=`Too thin to buy: ${g(x.h)} on ${c.buy}, while it really sells at ${g(p)} on ${c.sell} (${g(x.edge)} each after the cut).`;return}
  if(x.sold&&x.paid&&x.h>x.paid*1.5){x.tgt=null;x.why=`Price on ${c.buy} jumped from ${g(x.paid)} when you last bought to ${g(x.h)}. Something may have changed, so no buy signal.`;return}
- x.sg='Buy';x.val=x.edge*Math.min(5,Math.max(1,Math.ceil(F.soldDay*.3)));x.why=`Buy up to ${g(x.tgt)} on ${c.buy}. It really sells at ${g(F.avgSold)} on ${c.sell}, ${F.soldDay.toFixed(1)} a day, and leaves ${g(x.edge)} each after the cut.`}
+ x.sg='Buy';x.val=x.edge*(x.test?x.test.left:Math.min(5,Math.max(1,Math.ceil(F.soldDay*.3))));x.why=`${x.test?`Test: buy ${x.test.left}. `:''}Buy up to ${g(x.tgt)} on ${c.buy}. It really sells at ${g(F.avgSold)} on ${c.sell}, ${F.soldDay.toFixed(1)} a day, and leaves ${g(x.edge)} each after the cut.`}
 const cut=h=>T.cuts[h]??.05,ends=t=>(t.listed_at||t.created)+(t.hours||24)*36e5;
 const ORDER={Collect:0,Reprice:1,List:2,Buy:3,Stop:4,Hold:5,'':6};
 function build(){
@@ -78,7 +79,7 @@ function build(){
  for(const x of m.values()){x.h??=T.houseNow?.[c.buy]?.[x.id]??null;x.s??=T.houseNow?.[c.sell]?.[x.id]??null;sig(x,c)}
  rows=[...m.values()]}
 const u=a=>a.reduce((n,t)=>n+(t.qty||1),0);
-function sig(x,c){
+function sig(x,c){x.test=T.tests?.[x.id];
  const nl=u(x.live),nb=u(x.bag),no=u(x.over);x.qty=nl+nb;x.win=x.sold+x.fail?x.sold/(x.sold+x.fail):null;x.sg='';x.tgt=null;x.val=0;x.why='';
  x.mine=x.live.length?Math.min(...x.live.map(t=>t.list_price)):null;const L=x.live.filter(t=>t.list_price===x.mine),t=L[0],hs=t?t.sell_house:c.sell;x.on=hs;x.low=t?t.sellLow??x.s:x.s;
  x.ck=0;const net=p=>p*(1-cut(hs)),flip=x.h!=null&&x.s!=null?x.s*(1-cut(c.sell))-x.h:null;
@@ -90,7 +91,7 @@ function sig(x,c){
   else{x.sg='Hold';x.why=under?(gain>0?`Undercut, but cancelling costs ${g(dep)}, too much for the ${g(gain)} left.`:`Undercut, and going lower would lose gold. Floor is ${g((t.buy_price||0)/(1-cut(hs)))}.`):`Yours is the lowest on ${hs}.`}
   return}
  if(nb){const f=(x.bag[0].buy_price||0)/(1-cut(c.sell));x.sg=!x.sold&&x.fail>=20?'Stop':'List';x.tgt=x.s!=null&&x.s-1>f?x.s-1:null;x.val=Math.max(0,x.edge||0)*nb;x.why=x.tgt?`${nb} in your bags. ${g(x.tgt)} is just under the lowest, for ${g(x.edge)} profit each.`:`${nb} in your bags. The market is below your floor of ${g(f)}: wait.`;if(x.sg==='Stop')x.why+=` None sold in ${x.fail} tries, so buy no more.`;else if(!x.tgt)x.sg='Hold';return}
- if(flip>0&&x.tag!=='stop'&&!(x.fail>=20&&x.win<.05)&&(x.sold>0||(x.spd||0)>=1)){buyable(x,c)}
+ if(flip>0&&x.tag!=='stop'&&!(x.fail>=20&&x.win<.05)&&(x.sold>0||(x.spd||0)>=1||x.test)){buyable(x,c)}
  else x.why=flip==null?'No price on one of the houses.':flip<=0?'No margin between the houses now.':'Your own sales do not support buying more.'}
 async function pick(id,go){sel=id;document.querySelectorAll('#grid tr.sel').forEach(r=>r.classList.remove('sel'));document.querySelector(`#grid tr[data-id="${id}"]`)?.classList.add('sel');if(go)show('item');if(cur.id!==id)cur={id,n:cur.nx?.[id]};panel();
  const c=S.cfg.home,[b,h]=await Promise.all([get('/api/book?id='+id).catch(()=>null),get(`/api/watch/history?id=${id}&region=${c.region}&set=${c.set}`).catch(()=>null)]);if(sel!==id)return;cur={...cur,id,b,h};panel();loadHours(id)}
@@ -128,7 +129,7 @@ async function load(){const[s,t,a,f]=await Promise.all([get('/api/state'),get('/
  statLine();const pk=JSON.stringify((s.ages||[]).map(a=>[a.faction,a.prices]));if(!HR||pk!==hrk){hrk=pk;hoursAll();if(SC)loadScan();if(RS)loadReset()}}
 let tmv='',hrk='';
 async function tick(){try{const v=await get('/api/version'),k=v.state+v.trades;if(k!==ver){await load();ver=k}if(v.timing!==tmv){tmv=v.timing;tm=await get('/api/timing').catch(()=>null);money()}}catch(e){$('pv').textContent='Could not load: '+e.message+'. Trying again.'}setTimeout(tick,20e3)}
-document.addEventListener('click',e=>{const b=e.target.closest('button,tr[data-id],.tp,[data-lot]');if(!b||b.closest('dialog'))return;const d=b.dataset;if(d.do||d.fig||d.lot)return doit(b);if(d.v)show(d.v);else if(d.view){view=d.view;sort=null;grid();if(view==='mkt'&&!SC)loadScan();if(view==='rs'&&!RS)loadReset()}else if(d.sort){const fd=/^(n|ord)$/.test(d.sort)?1:-1,o=sort||dfl();sort=o.k!==d.sort?{k:d.sort,d:fd}:{k:d.sort,d:-o.d};body()}else if(d.tv){tv=d.tv;tape()}else if(d.days){days=+d.days;document.querySelectorAll('[data-days]').forEach(z=>z.classList.toggle('on',z===b));chart()}else if(d.id)pick(+d.id,1)});
+document.addEventListener('click',e=>{if(e.target.closest('a'))return;const b=e.target.closest('button,tr[data-id],.tp,[data-lot]');if(!b||b.closest('dialog'))return;const d=b.dataset;if(d.do||d.fig||d.lot)return doit(b);if(d.v)show(d.v);else if(d.view){view=d.view;sort=null;grid();if(view==='mkt'&&!SC)loadScan();if(view==='rs'&&!RS)loadReset()}else if(d.sort){const fd=/^(n|ord)$/.test(d.sort)?1:-1,o=sort||dfl();sort=o.k!==d.sort?{k:d.sort,d:fd}:{k:d.sort,d:-o.d};body()}else if(d.tv){tv=d.tv;tape()}else if(d.days){days=+d.days;document.querySelectorAll('[data-days]').forEach(z=>z.classList.toggle('on',z===b));chart()}else if(d.id)pick(+d.id,1)});
 document.addEventListener('input',e=>{const t=e.target;if(t.id==='q'){q=t.value;body();lookup()}else if(t.id==='kq'||t.id==='kp'){cur[t.id]=t.value;calc()}});
 document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey)return;if(e.key==='/'){e.preventDefault();$('q')?.focus()}if(e.key==='ArrowDown'||e.key==='ArrowUp'){const L=[...document.querySelectorAll('#grid tr[data-id]')],i=L.findIndex(r=>+r.dataset.id===sel),n=L[Math.max(0,Math.min(L.length-1,i+(e.key==='ArrowDown'?1:-1)))];if(n){e.preventDefault();pick(+n.dataset.id);n.scrollIntoView({block:'nearest'})}}});
 </script>

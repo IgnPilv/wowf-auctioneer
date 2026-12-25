@@ -836,6 +836,22 @@ async function fillVendorPrices() {
 function vendorMap() {
   return new Map(db.prepare("SELECT key, price FROM vendor_prices WHERE key LIKE 'i%' AND price IS NOT NULL").all().map((r) => [+r.key.slice(1), r.price]));
 }
+// Gold you could spend now, counted like "Free gold" on the page, and the most to have in one item: cfg.itemLimit, or
+// LIMIT_SHARE of what everything is worth. null = no gold was ever entered or read, so nothing is known.
+const LIMIT_SHARE = 0.15;
+function purse(rows) {
+  const now = Date.now(), moves = db.prepare('SELECT SUM(amount) a, COUNT(*) n FROM gold_moves').get(), seen = db.prepare('SELECT diff FROM gold_seen ORDER BY day DESC LIMIT 1').get();
+  if (!moves.n && !seen) return { worth: null, free: null, limit: cfg.itemLimit ?? null, own: cfg.itemLimit != null };
+  let done = 0, out = 0;
+  for (const t of rows) {
+    const k = t.qty || 1, cost = (t.buy_price || 0) * k, failed = t.status === 'expired' || t.status === 'cancelled';
+    if (t.status === 'sold') done += Math.round((t.list_price * (1 - (cfg.cuts[t.sell_house] ?? 0.05)) - t.buy_price) * k) || 0;
+    else if (t.pending) out += cost + (t.deposit || 0);
+    else { if (failed) done -= t.deposit || 0; if (!t.relisted) out += cost; if (t.status === 'listed') out += t.deposit || 0; }
+  }
+  const worth = (moves.a || 0) + (seen?.diff || 0) + done;
+  return { worth, free: worth - out, limit: cfg.itemLimit ?? Math.max(0, Math.round(worth * LIMIT_SHARE)), own: cfg.itemLimit != null };
+}
 const vendorSell = async (id, name) => (await vendorInfo(id, name)).price;
 // Deposit for one auction = vendor price x a rate for the house and the auction length.
 // Neutral (Blackwater) really charges the faction rate: the Create Auction window quotes
@@ -986,13 +1002,14 @@ async function listTrades() {
   // what the addon last saw on each character, only for items that are in the trade log
   const mine = new Set(rows.map((t) => t.item_id).filter(Boolean));
   const stock = db.prepare('SELECT * FROM ah_stock ORDER BY who').all().map((r) => ({ who: r.who, at: [r.bags_t, r.bank_t, r.mail_t], items: Object.fromEntries(Object.entries(JSON.parse(r.items)).filter(([id]) => mine.has(+id))) }));
-  const have = new Set([...rows.filter((t) => t.status !== 'sold' && t.status !== 'listed' && !t.relisted).map((t) => t.item_id), ...stock.flatMap((x) => Object.keys(x.items).map(Number))]);
+  const tests = similar.running(); // items being tested, with their prices, so a buy can be suggested at once
+  const have = new Set([...Object.keys(tests).map(Number), ...rows.filter((t) => t.status !== 'sold' && t.status !== 'listed' && !t.relisted).map((t) => t.item_id), ...stock.flatMap((x) => Object.keys(x.items).map(Number))]);
   const sellBook = have.size ? await nowItems(cfg.home.region, cfg.home.set, cfg.sell).catch(() => null) : null;
   const sellNow = Object.fromEntries([...have].filter(Boolean).map((id) => [id, sellBook?.items?.get(id)?.minp ?? null]));
   // the lowest price of each of those items on both houses, to compare where to sell
   const houseNow = {};
   for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
-  return { houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, kept, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
+  return { purse: purse(rows), tests, houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, kept, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
 }
 
 // ---------- trade log from the game ----------
@@ -1032,7 +1049,8 @@ function parseAhLog(text) {
     if (line.startsWith('G:')) { // G:<character>:<read at>:<gold in hand>:<own gold on its way or in the mailbox>, from addon 1.6 on
       const x = /^G:([^:]{1,60}):(\d{9,11}):(\d{1,12}):(\d{1,12})$/.exec(line);
       if (!x) return { error: 'The log is damaged. Copy it again from the addon.' };
-      gold.push({ who: x[1], at: +x[2], amount: +x[3], mail: +x[4] });
+      // addons 1.8 to 1.11 wrote a single 0 at every logout and /reload, whatever the character had: counted, not used. Since 1.12 no gold at all is 00
+      gold.push({ who: x[1], at: +x[2], amount: +x[3], mail: +x[4], unread: x[3] === '0' });
       continue;
     }
     if (line.startsWith('A:')) { // A:<character>:<house>:<read at>:<item>=<number>/<price>/<auction>,... what is still up, from addon 1.5 on
@@ -1054,7 +1072,7 @@ function parseAhLog(text) {
     events.push(e);
   }
   if (events.length + stock.length + pending.length + up.length + gold.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
-  return { start: +m[1], events, stock, pending, up, gold };
+  return { start: +m[1], events, stock, pending, up, gold: gold.filter((g) => !g.unread) };
 }
 // An amount shared over n units so that the parts add up exactly.
 const share = (total, n) => Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0));
@@ -1831,6 +1849,27 @@ const timingStale = (sell) => { const d = timingOf(sell).data; return !d || Date
 // both selling houses, one after the other: they share the same price histories
 async function refreshTimings() { for (const h of [cfg.sell, cfg.buy]) if (timingStale(h)) await computeTiming(h); }
 
+// ---------- more like your picks ----------
+// Every item with its lowest price on both houses and the sales seen there: what similar.js looks through.
+async function marketNow() {
+  const { region, set } = cfg.home, { buy, sell } = cfg;
+  const [B0, S0] = await Promise.all([houseItems(region, set, buy), houseItems(region, set, sell)]);
+  const B = withLive(B0, region, set, buy, S0), S = withLive(S0, region, set, sell, B0);
+  const hkS = (await homeHk(sell)).hk, week = bzStats(hkS, 168), late = bzStats(hkS, 72), want = bzStats((await homeHk(buy)).hk, 168);
+  const vp = vendorMap(), gear = new Set(db.prepare('SELECT item_id FROM bz_live GROUP BY item_id HAVING MAX(kind) = 0').all().map((x) => x.item_id));
+  const out = [];
+  for (const id of new Set([...B.items.keys(), ...S.items.keys()])) {
+    const b = B.items.get(id), s = S.items.get(id), w = week.byId.get(id), l = late.byId.get(id), wanted = want.byId.get(id)?.sold || 0, v = vp.get(id);
+    // deposits lost before one sells: failed auctions per sale x the 2-hour deposit (gear on neutral costs 5x), as in scan()
+    const lost = v == null ? 0 : Math.round(Math.max(1, v * depositRate(sell, 2) * (sell === 'neutral' && gear.has(id) ? 5 : 1)) * (w?.expired || 0) / Math.max(w?.sold || 0, 0.5));
+    out.push({ id, name: (b || s).name, h: b?.minp ?? null, s: s?.minp ?? null, avg: l?.sold ? Math.round(l.value / l.sold) : null, soldDay: late.hours >= 1 ? (l?.sold || 0) / (late.hours / 24) : 0,
+      sold: w?.sold || 0, days: week.hours / 24, wanted, wantDay: want.hours >= 1 ? wanted / (want.hours / 24) : 0, lost });
+  }
+  return out;
+}
+const itemLimit = () => purse(db.prepare('SELECT * FROM trades').all()).limit;
+const similar = require('./similar.js')({ db, getCfg: () => cfg, saveCfg, bzToken, market: marketNow, vendorMap, itemLimit });
+
 // ---------- http ----------
 // ---------- in-game item icons ----------
 // Blizzard's item media gives the icon address; the picture is fetched once and kept in data/icons, so the page
@@ -2100,6 +2139,7 @@ const server = http.createServer(async (req, res) => {
       if (sell !== 'best' && sell !== cfg.buy && sell !== cfg.sell) return send(res, 400, { error: 'bad house' });
       return send(res, 200, await deals(sell, Math.max(0, +q.get('minNet') || 0), Math.max(0, +q.get('minSpd') || 0)));
     }
+    if (u.pathname === '/api/similar') return send(res, 200, req.method === 'POST' ? similar.answer(await readBody(req)) : await similar.list()); // more like your picks: similar.js
     if (u.pathname === '/api/scan') {
       const buy = q.get('buy') || cfg.buy, sell = q.get('sell') || cfg.sell;
       if (!FACTIONS.includes(buy) || !FACTIONS.includes(sell) || buy === sell) return send(res, 400, { error: 'bad factions' });
@@ -2112,6 +2152,7 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       if (b.home && cfg.regions.includes(b.home.region) && /^[A-E]$/.test(b.home.set)) cfg.home = { region: b.home.region, set: b.home.set };
       if (FACTIONS.includes(b.buy) && FACTIONS.includes(b.sell) && b.buy !== b.sell) { cfg.buy = b.buy; cfg.sell = b.sell; }
+      if (b.itemLimit === null) delete cfg.itemLimit; else if (Number.isInteger(b.itemLimit) && b.itemLimit > 0) cfg.itemLimit = b.itemLimit; // most gold to have in one item, in copper
       if (b.cuts) for (const f of FACTIONS) { const v = +b.cuts[f]; if (v >= 0 && v < 1) cfg.cuts[f] = v; }
       if (b.addWatch && Number.isInteger(b.addWatch.id)) { // newest pick goes to the top
         const isNew = !cfg.watch.some((w) => w.id === b.addWatch.id);

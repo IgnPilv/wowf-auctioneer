@@ -55,6 +55,26 @@ right now. It takes off the deposits you would lose on failed auctions, and mark
 
 ![The market list, ranked by how reliably items can be flipped](docs/screenshots/market.png)
 
+### Find new items and plan your buys
+
+**More**, then **More like your picks**, looks for items that resemble the ones you made a profit with. It compares what
+Blizzard's item data says about them, how much they are wanted, and what they really sold for after the cut and lost
+deposits. It needs some finished trades to learn from, and the free [Blizzard developer account](#blizzard-developer-account).
+It finds more of what already works for you, not new kinds of trade.
+
+![Items that resemble your profitable ones, and how your tests go](docs/screenshots/picks.png)
+
+- **Test** puts an item on your watchlist and asks for up to 2 on the work list, with a highest price to pay.
+- Two profitable sales settle a test. 36 hours on sale without one, or a loss, drops the item. Your trade log decides.
+- **Not for me** hides an item. After two of the same series, the rest of that series is hidden too.
+
+**More**, then **Work list**, shows what to do, how many to buy and up to what price. Buys fit in the gold you have, and in
+a limit per item: 15% of what you are worth, until you save your own.
+
+![The work list, with the gold it needs](docs/screenshots/worklist.png)
+
+Item names have a **Wowhead** link, so you can look an item up before you buy it.
+
 ### Follow your gold
 
 See what your trading gold has grown to, how much is free to invest, what is on sale and what is still on its way. Click a
@@ -159,6 +179,7 @@ ID and secret. Getting one is free. Everyone who runs the app needs their own.
 | Sales per day for each auction house | **No** | Yes |
 | Full order book and its history | **No** | Yes |
 | Buy out and relist | **No** | Yes |
+| More like your picks | **No** | Yes |
 | Noticing that one of your auctions is gone from the auction house | **No** | Yes |
 | Item icons | **No** | Yes |
 
@@ -201,7 +222,8 @@ It does not buy, post or handle mail for you.
 - The page does not read your game, its files or your screen.
 - What happened in the game reaches the page only when you copy the addon's text and paste it into the page. If you do not
   paste, the page does not know about your new trades.
-- The other way round is the same: the addon knows which items you watch only after you paste that list into it.
+- The other way round is the same: the addon knows which items you watch, and what is on your work list, only after you
+  paste those lists into it.
 
 The only thing that comes in by itself is the market price data. The page fetches it from the internet about once an hour,
 and that has nothing to do with the addon or your game.
@@ -248,17 +270,20 @@ items you watch and those you have on auction.
 
 ### Work list in game
 
-**You can ignore this part.** The addon has a **Work list** panel that can show the page's signals in game, and an
-**Export to file** button that saves the export in the addon's saved file when you reload the game. Neither does anything
-by itself:
+The page's [work list](#find-new-items-and-plan-your-buys) can also be shown in game. Like everything else, you carry it
+over by hand:
 
-- The panel stays empty ("no link") because nothing carries the list from the page to the addon. That would take a
-  separate program on your computer, **which is not included here**.
-- The saved file also just stays on your computer unless such a program reads it.
-- Blizzard's rules are unclear about programs that read the game's saved files. If you write or use one, that is at your
-  own risk.
+1. On the page open **More** and press **Copy work list**.
+2. In game press **Work list** at the auction house, or type `/wfc work`.
+3. Click the box at the bottom of the panel and press **Ctrl+V**.
 
-Export with copy and paste works fully without any of this. Clicking a row in the panel only searches for the item.
+Clicking a row searches the auction house for that item. The addon never buys, lists or cancels anything itself. Prices
+move, so copy the list again when the panel says it is old.
+
+There is also an **Export to file** button. It saves the export in the addon's saved file when you reload the game, and
+that file just stays on your computer. The panel can take its list from a file too. Both are only of use with a separate
+program, **which is not included here**. Blizzard's rules are unclear about programs that read the game's saved files, so
+using one is at your own risk. You do not need either.
 
 ### Commands
 
@@ -269,7 +294,7 @@ Export with copy and paste works fully without any of this. Clicking a row in th
 | `/wfc log` | Only the log, without a price scan |
 | `/wfc scan` | Only the prices, like the **Scan prices** button |
 | `/wfc list` | Opens the box for the watched list |
-| `/wfc work` | Opens the work list |
+| `/wfc work` | Opens the work list, with the box to paste it into |
 | `/wfc export` | Reloads the game at once, which saves the export to the file |
 | `/wfc info` | Shows how much is recorded and the last error, if any |
 
@@ -335,7 +360,7 @@ Stop the app, then:
 
 Start the app again and reload the page. Your `config.json` and `profiles` are not touched. If the addon changed, copy its
 folder into AddOns again; the game keeps your log. Always update the app first: an older page cannot read the export of a
-newer addon. If you filled `Inbox.lua` yourself, keep your own copy of that file.
+newer addon.
 
 **Coming from the first version, without profiles?** Make a backup, then start the app with `node gateway.js` instead of
 `node server.js`, also in your scheduled task or service. It moves your settings and trades into the profile they fit.
@@ -374,7 +399,8 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | Export finds prices for only some items | Another search stopped it, or the auction house was busy. Press it again. |
 | New trades do not show on the page | Nothing arrives by itself. Press **Export** in game, copy, and paste it into the page. |
 | A sale is missing after pasting | Collect its mail in game, then export and paste again. |
-| The addon says "Work list (no link)" | That is normal. See [Work list in game](#work-list-in-game). |
+| The addon says "Work list (empty)" | Paste the list from the page. See [Work list in game](#work-list-in-game). |
+| A character's gold is missing or shows 0 | Addons before 1.12 could note 0 gold at logout. Update the addon, log in to each character once, then export and paste. |
 
 ## Files
 
@@ -383,7 +409,8 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | `gateway.js`, `client.js`, `all.html` | What you start: the page with all profiles |
 | `server.js`, `desk.html`, `desk-more.js`, `hours.js` | One profile: the main page and its best hours |
 | `index.html` | The old page, at `/old` |
-| `worklist.js` | The list for the addon's [work list](#work-list-in-game) |
+| `worklist.js` | The work list, on the page and [in game](#work-list-in-game) |
+| `similar.js` | [Finds new items](#find-new-items-and-plan-your-buys) that resemble your picks, and follows the test buys |
 | `lists.json`, `make-lists.js`, `writ-turnins.json` | The item lists and the script that builds them |
 | `addon/WoWFItemChecker` | The in-game addon, "WoWF Auction Log" |
 | `docs` | The pictures on this page |

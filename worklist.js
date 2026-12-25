@@ -33,13 +33,34 @@ function rows(S, T, F) {
       } else if (t.status === 'holding' || (f && !t.relisted)) x.bag.push(t);
     }
   }
-  const out = [];
+  const out = [], tied = new Map();
+  for (const t of T.trades || []) if (t.item_id && t.status !== 'sold' && t.status !== 'kept' && !t.pending && !t.relisted) tied.set(t.item_id, (tied.get(t.item_id) || 0) + (t.buy_price || 0) * (t.qty || 1));
   for (const x of m.values()) {
+    x.test = T.tests?.[x.id];
     x.h ??= T.houseNow?.[c.buy]?.[x.id] ?? null; x.s ??= T.houseNow?.[c.sell]?.[x.id] ?? null;
     const r = signal(x, c, cut, flow.get(x.id));
     if (r) out.push({ id: x.id, name: x.n, hours: x.hours, ...r });
   }
-  return out.sort((a, b) => ORDER[a.action] - ORDER[b.action] || (b.value || 0) - (a.value || 0)).slice(0, 200);
+  out.sort((a, b) => ORDER[a.action] - ORDER[b.action] || (b.test || 0) - (a.test || 0) || (b.value || 0) - (a.value || 0));
+  const list = afford(out, T.purse, tied);
+  return Object.assign(list.slice(0, 200), { left: out.length - list.length }); // left: buys there is no gold for
+}
+
+// Buys are cut to the gold there is and to the limit per item. Tests you approved come first, then the biggest profit.
+// Prices move between the list and the game, so gold is set aside for the "up to" price, at most 15% and 5 silver over the lowest.
+function afford(out, purse, tied) {
+  if (purse?.free == null) return out; // no gold entered or read yet: nothing to divide
+  let left = Math.max(0, purse.free);
+  return out.filter((r) => {
+    if (r.action !== 'Buy') return true;
+    const room = Math.min(left, purse.limit == null ? Infinity : purse.limit - (tied.get(r.id) || 0)), each = Math.max(0, r.value / r.qty);
+    r.qty = Math.min(r.qty, Math.floor(room / r.buyNow));
+    if (!(r.qty >= 1)) return false;
+    r.buyMax = Math.min(r.buyMax, Math.max(r.buyNow, Math.floor(r.buyNow * 1.15) + 500), Math.floor(room / r.qty));
+    r.value = each * r.qty;
+    left -= r.buyMax * r.qty;
+    return true;
+  });
 }
 
 function signal(x, c, cut, F) {
@@ -61,13 +82,14 @@ function signal(x, c, cut, F) {
     if (tgt) return { action: 'List', qty: nb, sellHouse: c.sell, sellAt: tgt, lowest: x.s, each, value: Math.max(0, each || 0) * nb, note: 'In your bags. List just under the lowest.' };
     return null; // the market is below the floor: wait
   }
-  if (!(flip > 0) || x.tag === 'stop' || (x.fail >= 20 && win < 0.05) || !(x.sold > 0 || (x.spd || 0) >= 1)) return null;
+  if (!(flip > 0) || x.tag === 'stop' || (x.fail >= 20 && win < 0.05) || !(x.sold > 0 || (x.spd || 0) >= 1 || x.test)) return null;
   if (!F || !(F.soldDay >= 0.3) || !F.avgSold) return null; // hardly any sales seen on the sell house
   const k = 1 - cut(c.sell), p = Math.min(x.s, F.avgSold), edge = p * k - x.h, buyMax = p * k / 1.15;
   if (edge <= 0 || buyMax < x.h) return null; // too thin
   if (x.sold && x.paid && x.h > x.paid * 1.5) return null; // the price jumped since the last buy
-  const qty = Math.min(5, Math.max(1, Math.ceil(F.soldDay * 0.3)));
-  return { action: 'Buy', qty, buyHouse: c.buy, buyNow: x.h, buyMax: Math.floor(buyMax), sellHouse: c.sell, sellAt: Math.round(p), each: Math.round(edge), value: edge * qty, note: `Sells about ${F.soldDay.toFixed(1)} a day on ${c.sell}.` };
+  if (x.test && !x.test.left) return null;
+  const qty = x.test ? x.test.left : Math.min(5, Math.max(1, Math.ceil(F.soldDay * 0.3)));
+  return { action: 'Buy', qty, buyHouse: c.buy, buyNow: x.h, buyMax: Math.floor(buyMax), sellHouse: c.sell, sellAt: Math.round(p), each: Math.round(edge), value: edge * qty, ...(x.test ? { test: 1 } : {}), note: `${x.test ? 'Test buy. ' : ''}Sells about ${F.soldDay.toFixed(1)} a day on ${c.sell}.` };
 }
 
 // One list per profile. get(id, path) answers a profile's own API; profiles: { id: { name } }; chars: { character: profile id }.
@@ -78,7 +100,7 @@ async function make(ids, profiles, chars, get) {
       const [S, T, F] = await Promise.all([get(id, '/api/state'), get(id, '/api/trades'), get(id, '/api/flow')]);
       if (!S?.cfg || !T?.trades) continue;
       const pricesAt = {}; for (const a of S.ages || []) pricesAt[a.faction] = Math.max(a.prices || 0, a.liveAt || 0) || null;
-      lists.push({ profile: profiles[id].name, id, buy: S.cfg.buy, sell: S.cfg.sell, chars: Object.keys(chars).filter((c) => chars[c] === id), pricesAt, rows: rows(S, T, F) });
+      lists.push({ profile: profiles[id].name, id, buy: S.cfg.buy, sell: S.cfg.sell, chars: Object.keys(chars).filter((c) => chars[c] === id), pricesAt, ...((r) => ({ rows: r, left: r.left }))(rows(S, T, F)) });
     } catch { /* a profile that is still starting has no list yet */ }
   }
   return { v: 1, made: Math.floor(Date.now() / 1000), lists };
@@ -90,9 +112,21 @@ function lua(list) {
   const val = (v) => v == null ? 'nil' : typeof v === 'number' ? (Number.isFinite(v) ? String(Math.round(v)) : 'nil') : Array.isArray(v) ? '{ ' + v.map(val).join(', ') + ' }'
     : typeof v === 'object' ? '{ ' + Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => `[${str(k)}] = ${val(x)}`).join(', ') + ' }' : str(v);
   const L = (l) => `  { profile = ${str(l.profile)}, buy = ${str(l.buy)}, sell = ${str(l.sell)}, chars = ${val(l.chars)}, pricesAt = ${val(l.pricesAt)}, rows = {\n`
-    + l.rows.map((r) => '    ' + val({ ...r, value: undefined })).join(',\n') + (l.rows.length ? '\n' : '') + '  } }';
+    + l.rows.map((r) => '    ' + val({ ...r, value: undefined, test: undefined })).join(',\n') + (l.rows.length ? '\n' : '') + '  } }';
   return '-- The work list from the WoWF Auctioneer page. This file is replaced from outside the game; do not edit it.\n'
     + `WoWFItemCheckerInbox = { v = ${list.v}, made = ${list.made}, lists = {\n${list.lists.map(L).join(',\n')}\n} }\n`;
 }
 
-module.exports = { rows, make, lua };
+// The same list as one line of text, to paste into the addon by hand (Copy work list on the page):
+// WFW1;<made>;L~<profile>~<buy house>~<sell house>~<characters>~<house=time of its prices,...>;<row>;...;END<count>
+// row: <action>~<id>~<number>~<buy house>~<lowest there>~<buy up to>~<sell house>~<yours>~<lowest>~<list at>~<profit each>~<cost>~<hours>~<name>~<note>
+function text(list) {
+  const c = (s) => String(s ?? '').replace(/[;~|,\r\n]/g, ' '), n = (v) => v == null || !Number.isFinite(+v) ? '' : String(Math.round(v)), out = [];
+  for (const l of list.lists) {
+    out.push(['L', c(l.profile), c(l.buy), c(l.sell), l.chars.map(c).join(','), Object.entries(l.pricesAt).filter(([, t]) => t).map(([h, t]) => `${c(h)}=${n(t)}`).join(',')].join('~'));
+    for (const r of l.rows) out.push([c(r.action), n(r.id), n(r.qty), c(r.buyHouse), n(r.buyNow), n(r.buyMax), c(r.sellHouse), n(r.yours), n(r.lowest), n(r.sellAt), n(r.each), n(r.cost), n(r.hours), String(r.name ?? '').replace(/[;~|\r\n]/g, ' '), String(r.note ?? '').replace(/[;~|\r\n]/g, ' ')].join('~'));
+  }
+  return `WFW1;${list.made};${out.join(';')};END${out.length}`;
+}
+
+module.exports = { rows, make, lua, text };

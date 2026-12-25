@@ -179,9 +179,9 @@ async function handle(req, res) {
     if (req.method === 'GET' && u.pathname === '/desk-more.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-more.js'), 'utf8'), 'text/javascript');
     if (u.pathname === '/profiles/activity') return send(res, 200, await allActivity());
     if (u.pathname === '/profiles/totals') return send(res, 200, await totals());
-    if (req.method === 'GET' && /^\/profiles\/worklist(\.lua)?$/.test(u.pathname)) { // what to do in game, for the addon: worklist.js
+    if (req.method === 'GET' && /^\/profiles\/worklist(\.lua|\.txt)?$/.test(u.pathname)) { // what to do in game, for the addon: worklist.js
       const list = await worklist.make(IDS, PROFILES, meta.chars, call);
-      return u.pathname.endsWith('.lua') ? send(res, 200, worklist.lua(list), 'text/plain') : send(res, 200, list);
+      return u.pathname.endsWith('.lua') ? send(res, 200, worklist.lua(list), 'text/plain') : u.pathname.endsWith('.txt') ? send(res, 200, worklist.text(list), 'text/plain') : send(res, 200, list);
     }
     if (req.method === 'POST' && u.pathname === '/profiles/ahlog') return send(res, 200, await routeLog((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/live') return send(res, 200, await routeScan((await readBody(req)).text));
