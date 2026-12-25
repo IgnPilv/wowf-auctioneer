@@ -16,7 +16,17 @@
   }
 
   // ---- pasted logs: each entry goes to its character's profile, whatever profile is open ----
-  async function addLog(text) {
+  // One export can hold the log and price scans behind it, with a space between them.
+  async function addLog(all) {
+    const [text, ...scans] = String(all).trim().split(/\s+(?=WFP1;)/), r = await addLogOnly(text);
+    if (r.error) return r;
+    for (const s of scans) {
+      const p = await addScan(s), box = document.getElementById('logMsg');
+      if (box) setTimeout(() => box.append(el('div', { textContent: p.error || `Prices of ${p.n} items on the ${p.house} house ${p.used ? 'loaded' : 'are older than the last hourly scan, so that one stays in use'}.` })), 250); // after the page has written its own answer
+    }
+    return r;
+  }
+  async function addLogOnly(text) {
     let r = await post('/profiles/ahlog', { text });
     if (r.needs) { if (!await askProfiles(r.needs)) return { error: 'Nothing was added. Paste it again when you know which profile it belongs to.' }; r = await post('/profiles/ahlog', { text }); }
     if (r.error) return r;
@@ -76,6 +86,7 @@
   document.addEventListener('DOMContentLoaded', () => {
     const nav = el('nav', { id: 'profiles' }, ...[...Object.entries(P).map(([id, p]) => [id, p.name]), ['all', 'All profiles']].map(([id, name]) => el('a', { href: `/?profile=${id}`, textContent: name })));
     nav.setAttribute('aria-label', 'Profile');
+    nav.append(el('a', { href: `/${cur === 'all' ? '' : `?profile=${cur}`}`, textContent: 'New page' }));
     nav.querySelector(`[href$="=${cur}"]`).setAttribute('aria-current', 'page');
     document.querySelector('#top h1').after(nav);
   });

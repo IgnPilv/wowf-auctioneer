@@ -16,6 +16,10 @@
   html { scroll-padding-top:64px; }
   #top { position:sticky; top:0; z-index:20; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:2px 28px; padding:8px 16px; background:var(--card); border-bottom:1px solid var(--line); } #top h1 { margin:0; }
   #topFigs { display:flex; gap:28px; } #topFigs span { display:block; font-size:12px; line-height:1.3; color:var(--mute); } #topFigs b { font-size:18px; line-height:1.25; font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .where { position:relative; cursor:help; outline-offset:3px; } .where .pop { display:none; position:absolute; right:0; top:100%; z-index:30; padding:8px 12px; background:var(--card); color:var(--ink); border:1px solid var(--line); border-radius:8px; box-shadow:0 4px 14px rgba(0,0,0,.25); }
+  .where:hover .pop, .where:focus .pop { display:block; } .where .pop { max-height:70vh; overflow-y:auto; } .where .pop em { font-style:normal; } @media (min-width:701px) { .stat .where .pop { left:0; right:auto; } } @media (min-width:701px) { #topFigs .where .pop { transform:translateX(var(--popx, 0px)); } } .where .pop p { margin:6px 0 0; font-size:12px; color:var(--mute); }
+  .where .pop table { width:auto; margin:0; font-size:13px; font-variant-numeric:tabular-nums; } .where .pop th, .where .pop td { padding:3px 0 3px 16px; text-align:right; white-space:nowrap; } .where .pop th:first-child, .where .pop td:first-child { padding-left:0; text-align:left; } .where .pop tr.sum td { font-weight:600; }
+  @media (max-width:700px) { .where .pop { left:0; } #topFigs .where .pop { position:fixed; left:8px; right:8px; top:auto; } .where .pop table { width:100%; } .where .pop th + th, .where .pop td + td { padding-left:8px; } .where .pop td:first-child { white-space:normal; } }
   @media (max-width:700px) { #top h1 { display:none; } #topFigs { flex:1; flex-wrap:wrap; gap:4px 16px; justify-content:space-between; } }
   .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px 16px; margin-bottom:16px; }
   .bar { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:end; }
@@ -94,6 +98,8 @@
   .tmplots { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(460px, 100%), 1fr)); gap:8px 28px; margin-top:18px; } .tmplots .chart { margin:0; min-width:0; } .tmplots svg { height:auto; outline-offset:2px; touch-action:pan-y; }
   .tmh { font-size:13px; margin:18px 0 4px; } .tmh span { font-weight:400; }
   #tmMine td.best { font-weight:650; background:color-mix(in srgb, var(--good) 16%, transparent); }
+  /* quick filter at the top of a list */
+  .qf { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:8px 0; } .qf input { width:min(320px, 100%); } .qf span { font-size:12px; }
   /* portfolio */
   .pfbar { display:flex; gap:2px; height:14px; } .pfbar i { display:block; border-radius:3px; } .pfkey { display:flex; flex-wrap:wrap; gap:4px 20px; margin-top:6px; font-size:13px; } .pfkey i { display:inline-block; width:10px; height:10px; border-radius:50%; margin-right:6px; }
   .pftwo { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap:0 36px; } .pftwo > * { min-width:0; }
@@ -125,8 +131,9 @@
     <label>Check any item <input id="search" type="search" placeholder="Type an item name, e.g. arcanite bar" autocomplete="off" style="width:min(460px,100%)"></label>
     <div id="results"></div>
     <label style="margin-top:10px">Paste from the game <input id="logPaste" type="text" placeholder="Trade log or price scan: Ctrl+V anywhere on this page" autocomplete="off" style="width:min(460px,100%)"></label>
-    <div class="mute" style="font-size:12px;margin-top:6px"><button id="listCopy" title="Puts the watched items on the clipboard. In game press Scan prices and paste them there.">Copy watched list</button> for the addon's Scan prices button. The addon remembers it; copy it again when the watched items change. <span id="listMsg" role="status"></span></div>
+    <div class="mute" style="font-size:12px;margin-top:6px"><button id="listCopy" title="Puts the watched items on the clipboard. In game press Export at the auction house, then Paste new watched list, and paste them there.">Copy watched list</button> for the addon's Export button. The addon remembers it; copy it again when the watched items change. <span id="listMsg" role="status"></span></div>
     <div id="logMsg" class="mute" role="status" style="font-size:12px;margin-top:4px"></div>
+    <div id="gameCheck" class="mute" style="font-size:12px;margin-top:4px"></div>
   </div>
 
   <dialog id="chartDlg" onclick="if(event.target===this)this.close()">
@@ -137,6 +144,7 @@
     <summary style="cursor:pointer"><b style="font-size:16px">Portfolio</b> <span class="mute" id="pfHead"></span></summary>
     <div id="pfBody" style="margin-top:14px"></div>
     <h3 class="tmh">Gold put in and taken out <span class="mute">so a loan or outside gold never looks like profit</span></h3>
+    <div id="pfWallets" style="display:flex;flex-wrap:wrap;gap:4px 16px;align-items:center;font-size:13px;margin-bottom:8px"></div>
     <div id="pfMoves"></div>
     <form id="pfAdd" class="bar" style="margin-top:8px">
       <label>What <select id="pfKind"><option value="in">Put in</option><option value="out">Taken out</option><option value="now">I have this much now</option></select></label>
@@ -164,15 +172,18 @@
     </div>
     <div class="tabs" id="dealKinds"></div>
     <div class="mute" id="dealNote" style="font-size:12px;margin-bottom:6px"></div>
+    <div class="qf"><input id="qDeals" type="search" aria-label="Filter what to buy and resell" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
     <div class="tablewrap" style="max-height:440px;overflow-y:auto"><table id="deals"></table></div>
   </details>
   <details id="watchBox" open>
     <summary class="card" style="cursor:pointer;margin-bottom:12px"><b style="font-size:16px">Watched items</b> <span class="mute" id="watchHead"></span></summary>
+    <div class="qf" style="margin:0 0 12px"><input id="qWatch" type="search" aria-label="Filter the watched items" placeholder="Filter by name or group" autocomplete="off"><span class="mute" role="status"></span></div>
     <div id="watch" class="wlist"></div>
   </details>
 
   <details class="card" id="stockBox" open>
     <summary style="cursor:pointer"><b style="font-size:16px">In inventory</b> <span class="mute" id="stockHead"></span></summary>
+    <div class="qf"><input id="qStock" type="search" aria-label="Filter the inventory" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
     <div class="tablewrap" style="margin-top:8px"><table id="stock"></table></div>
     <div class="mute" id="stockNote" style="font-size:12px;margin-top:6px"></div>
     <div id="stockKept"></div>
@@ -205,8 +216,10 @@
     </details>
     <details id="tAnBox" style="margin:8px 0"><summary style="cursor:pointer"><b>Analytics</b> <span class="mute" id="tAnHead"></span></summary>
       <div class="stat" id="tAn" style="margin:10px 0 4px"></div>
+      <div class="qf"><input id="qAn" type="search" aria-label="Filter the analytics" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
       <div class="tablewrap"><table id="tAnItems"></table></div>
     </details>
+    <div class="qf" style="margin:14px 0 0"><input id="qTrades" type="search" aria-label="Filter my trades" placeholder="Filter my trades by item" autocomplete="off"><span class="mute" role="status"></span></div>
     <div id="tHold"></div>
     <div class="tabs" id="tTabs" style="margin:14px 0 0"></div>
     <p id="tGroupBtns" class="mute" style="margin:6px 0 4px" hidden>One line per item: click it for its lots, and a lot for every row. <button onclick="allGroups(true)">Expand all</button> <button onclick="allGroups(false)">Collapse all</button> <button onclick="downloadTrades()" title="Save the whole trade log as a spreadsheet file">Download CSV</button> <span>Prices are per item; If all sell, Profit and At risk are totals.</span></p>
@@ -221,6 +234,7 @@
     <div id="tmPlots" class="tmplots" hidden><div class="chart" id="tmByHour"></div><div class="chart" id="tmByDay"></div></div>
     <div id="tmMineBox" hidden>
       <h3 class="tmh">Your items <span class="mute" id="tmMineHead"></span></h3>
+      <div class="qf"><input id="qTiming" type="search" aria-label="Filter your items" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
       <div class="tablewrap"><table id="tmMine"></table></div>
     </div>
     <details style="margin-top:14px"><summary style="cursor:pointer"><b>All figures</b> <span class="mute">every hour and weekday, with undercutting and margin</span></summary>
@@ -261,6 +275,7 @@
       <label style="flex-direction:row;align-items:center;gap:6px"><input id="cUps" type="checkbox"> Only recipes that still give skill-ups</label>
       <label style="flex-direction:row;align-items:center;gap:6px"><input id="cEst" type="checkbox"> Hide estimated prices</label>
     </div>
+    <div class="qf"><input id="qScan" type="search" aria-label="Filter the scanner" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
     <p class="mute" id="scaninfo"></p>
     <div class="tablewrap"><table id="scan"></table></div>
   </details>
@@ -299,6 +314,11 @@ const itemLink = (id, name) => `<a href="https://umbralmarket.com/forever/item/$
 // sections, the cursor, selected text and anything typed but not saved. data-key pairs up rows that can move or
 // disappear; the contents of data-keep elements belong to the code that fills them.
 const keyOf = (n) => (n.nodeType === 1 ? n.dataset.key ?? n.dataset.wid ?? null : null);
+// The hover tables hang from the right edge of their figure; near the left edge of the window they are moved in so nothing is cut off.
+for (const ev of ['mouseover', 'focusin']) document.addEventListener(ev, (e) => {
+  const w = e.target.closest?.('#topFigs .where'), pop = w?.querySelector('.pop'); if (!pop) return;
+  document.documentElement.style.setProperty('--popx', Math.max(0, 8 - (w.getBoundingClientRect().right - pop.offsetWidth)) + 'px');
+});
 function morph(el, html) {
   const next = el.cloneNode(false); next.innerHTML = html;
   const act = document.activeElement, held = act && act !== el && el.contains(act) ? act : null;
@@ -427,6 +447,31 @@ for (const ev of ['pointerup', 'pointercancel', 'dragend']) addEventListener(ev,
 addEventListener('blur', () => { pressed = false; }); // the window lost the pointer
 function fillSets() { $('set').innerHTML = (state.realms[$('region').value] || []).map((s) => `<option value="${s.set}">${esc(s.label)}</option>`).join(''); }
 
+// ---------- quick filter at the top of each list: every typed word has to be in the row's name ----------
+function quickFilter(id) {
+  const words = actPlain($(id)?.value || '').split(/\s+/).filter(Boolean);
+  const hit = (...texts) => { if (!words.length) return true; const text = actPlain(texts.flat().filter(Boolean).join(' ')); return words.every((w) => text.includes(w)); };
+  hit.on = words.length > 0;
+  hit.count = (n) => hit.note(n);
+  hit.note = (n, of) => { const el = $(id)?.nextElementSibling, text = !hit.on ? '' : n ? (of == null ? n + ' found' : `${n} of ${of}`) : 'No matches'; if (el && el.textContent !== text) el.textContent = text; };
+  return hit;
+}
+// Rows are hidden, not removed, so open graphs and order books stay as they are.
+function filterWatch() {
+  const hit = quickFilter('qWatch'), names = new Map(state.watch.map((w) => [String(w.id), [w.name, TAGS[state.cfg.tags?.[w.id]]?.name]])), items = watchItems();
+  for (const el of items) el.hidden = !hit(names.get(el.dataset.wid) || '');
+  hit.note(items.filter((el) => !el.hidden).length, items.length);
+  $('watch').classList.toggle('sorted', !!watchSort || hit.on); // no dragging while rows are missing from view
+}
+function filterTiming() {
+  const hit = quickFilter('qTiming'), rows = [...$('tmMine').querySelectorAll('tr')].slice(1);
+  for (const el of rows) el.hidden = !hit(el.cells[0].textContent);
+  hit.note(rows.filter((el) => !el.hidden).length, rows.length);
+}
+const QF = { qWatch: () => state && filterWatch(), qStock: () => tradeData && renderStock(tradeData), qDeals: () => drawDeals(), qTiming: filterTiming, qScan: () => renderScan(), qTrades: () => renderTrades(), qAn: () => renderTrades(), qComing: () => renderTrades() };
+let qfTimer;
+document.addEventListener('input', (e) => { const f = QF[e.target.id]; if (f) { clearTimeout(qfTimer); qfTimer = setTimeout(f, 80); } });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && QF[e.target.id] && e.target.value) { e.preventDefault(); e.target.value = ''; QF[e.target.id](); } });
 // ---------- watched items: one dense row each, the full card opens in place ----------
 // 7-day price history, shared by the row sparkline and the big chart, so both use one request
 const histMemo = new Map();
@@ -542,7 +587,6 @@ async function renderWatch() {
   const cap = (s) => s[0].toUpperCase() + s.slice(1);
   const th = (k, label, cls = '', tip = '') => { const on = watchSort?.k === k; return `<span class="${cls}"><button class="wsort${on ? ' on' : ''}" title="${tip}Click to sort, again to reverse, a third time for your own order" onclick="sortWatch('${k}')">${label}${on ? (watchSort.dir < 0 ? ' ▾' : ' ▴') : ''}</button></span>`; };
   const headRow = `<div class="wrow whead"><span>${watchSort ? '<button class="wsort" title="Back to your own order" aria-label="Back to your own order" onclick="sortWatch()">↺</button>' : ''}</span><span></span>${th('name', 'Item')}<span class="c-spark">7 days</span>${th('buy', cap(c.buy) + ' low', 'c-px')}${th('sell', cap(c.sell) + ' low', 'c-px')}${th('net', 'Net', '', 'For one item, after the cut. ')}${th('margin', 'Margin', 'c-margin')}${th('spd', 'Sold/day', 'c-spd', 'Region-wide sales per day. ')}${th('yours', 'Yours', 'c-yours', 'How many you have listed or held. ')}${th('profit', 'Profit so far', '', 'Your sales of this item after the cut, less deposits lost on failed listings. ')}<span></span><span></span></div>`;
-  $('watch').classList.toggle('sorted', !!watchSort);
   morph($('watch'), (state.watch.length ? headRow : '') + watchInOrder().map((w) => {
     const home = bestWay(w.rows.find((r) => r.region === c.home.region && r.set === c.home.set), c), ok = home && home.net != null;
     const rev = ok && home.sellOn === c.buy, how = rev ? `Reverse sale: buy on ${cap(c.sell)} at ${money(home.sell.minp)}, sell on ${cap(c.buy)} at ${money(home.buy.minp)}` : ''; // the usual way is to buy on the first house and sell on the second
@@ -584,6 +628,7 @@ async function renderWatch() {
       </table></div></details></div></div>`;
   }).join(''));
   $('watchHead').textContent = state.watch.length ? `${state.watch.length} watched: ${state.watch.map((w) => w.name).join(', ')}` : 'none yet: click an item in the scanner or search for one';
+  filterWatch();
   fillYours();
   // the trade groups show the favourite and watched markers: redraw them when either set changes (and once both have loaded)
   const wk = state.watch.map((w) => w.id).sort().join() + '|' + [...(c.favorites || [])].sort().join();
@@ -608,7 +653,7 @@ $('watch').addEventListener('pointerdown', (e) => {
   e.preventDefault();
 });
 $('watch').addEventListener('pointermove', (e) => {
-  const d = watchDrag; if (!d || e.pointerId !== d.id || watchSort) return; // a sorted list cannot be rearranged
+  const d = watchDrag; if (!d || e.pointerId !== d.id || watchSort || quickFilter('qWatch').on) return; // a sorted or filtered list cannot be rearranged
   if (!d.on) { // a small movement first, so a plain click only opens the row
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
     d.on = true; d.card.classList.add('dragging'); $('watch').classList.add('sorting');
@@ -632,7 +677,7 @@ function endWatchDrag(e) {
 $('watch').addEventListener('pointerup', endWatchDrag);
 $('watch').addEventListener('pointercancel', endWatchDrag);
 $('watch').addEventListener('keydown', (e) => { // keyboard: arrow keys on the grip move the row one place
-  if (watchSort || !e.target.classList?.contains('grip')) return;
+  if (watchSort || quickFilter('qWatch').on || !e.target.classList?.contains('grip')) return;
   const card = e.target.closest('.witem'), back = e.key === 'ArrowLeft' || e.key === 'ArrowUp', fwd = e.key === 'ArrowRight' || e.key === 'ArrowDown';
   if (!back && !fwd) return;
   e.preventDefault();
@@ -884,8 +929,9 @@ async function renderReset() {
     if (!resetMode) return;
   }
   const d = resetData, minSpd = +$('rMinSpd').value || 0, maxDays = +$('rMaxDays').value || 0, wholeOnly = $('rWhole').checked, safe = $('rSafe').checked;
+  const hit = quickFilter('qScan');
   for (const i of d.items) i.rise = i.next ? i.next / i.low - 1 : Infinity;
-  const rows = d.items.filter((i) => i.spd >= minSpd && (!maxDays || (i.days != null && i.days <= maxDays)) && (!wholeOnly || i.whole) && (!safe || i.restock !== 'high'));
+  const fit = d.items.filter((i) => i.spd >= minSpd && (!maxDays || (i.days != null && i.days <= maxDays)) && (!wholeOnly || i.whole) && (!safe || i.restock !== 'high')), rows = fit.filter((i) => hit(i.name)); hit.note(rows.length, fit.length);
   rows.sort((a, b) => { const x = a[resetSort], y = b[resetSort]; return (typeof x === 'string' ? x.localeCompare(y) : (x ?? -Infinity) - (y ?? -Infinity)) * resetDir; });
   $('scaninfo').innerHTML = `<b>${rows.length}</b> of ${d.total} candidates on ${d.house} fit the filters · order books scanned ${ago(d.scanAt)}. For each item: the cheapest listings you could buy up within the budget, the price to put them back at, and the profit <b>if every unit resells at that price</b> after the ${Math.round(d.cut * 100)}% cut. That is the best case. Three things work against it: Blizzard's feed misses some auctions, so the real book can be deeper than shown; other sellers undercut you as soon as you relist${d.srcHouse ? `; and anyone can restock from ${d.srcHouse} (see the last columns)` : ''}. Start with items that clear in a day or two and have little stock on the other house.`;
   const C = [['name', 'Item'], ['units', 'Buy'], ['levels', 'Of the book'], ['cost', 'Cost'], ['avg', 'Avg paid'], ['rise', 'Price rise'], ['relist', 'Relist at'], ['profit', 'Profit if all resell'], ['roi', 'Return'], ['spd', 'Sold/day region'], ['days', 'Days to clear'], ['ref', 'Usual price'], ['srcLow', (d.srcHouse || 'other') + ' low'], ['srcQty', (d.srcHouse || 'other') + ' listed'], ['restock', 'Restock risk'], ['deposit', 'Deposits 24h']];
@@ -925,8 +971,9 @@ async function renderCrafts() {
   const d = craftData, s = +$('skill').value;
   $('skillv').textContent = s;
   const all = d.recipes.filter((r) => r.skill <= s);
-  const rows = all.filter((r) => (!$('cProfit').checked || r.profit > 0) && (!$('cUps').checked || s < r.grey) && (!$('cEst').checked || (!r.costEst && r.best && !r.best.est)))
+  const hit = quickFilter('qScan'), fit = all.filter((r) => (!$('cProfit').checked || r.profit > 0) && (!$('cUps').checked || s < r.grey) && (!$('cEst').checked || (!r.costEst && r.best && !r.best.est))), rows = fit.filter((r) => hit(r.name, r.reagents.map((m) => m.name)))
     .sort((a, b) => craftSort === 'name' ? craftDir * a.name.localeCompare(b.name) : craftDir * ((a[craftSort] ?? -1e18) - (b[craftSort] ?? -1e18)));
+  hit.note(rows.length, fit.length);
   $('scaninfo').textContent = `${rows.length} of ${all.length} recipes you can make at skill ${s} (${d.recipes.length} tailoring recipes in total). Materials are priced at the cheapest of a vendor, your ${d.mine.join(' and ')} auction houses, or tailoring them yourself; products at the lowest listing, after each house's cut. "est." marks a price that had to be estimated.`;
   const cols = [['name', 'Recipe'], ['skill', 'Skill'], [null, 'Materials for one craft'], ['cost', 'Cost per item'], ...d.mine.map((f) => [null, `Sells on ${f} (after cut)`]), [null, `${d.other[0]} low`], ['profit', 'Profit per item'], ['margin', 'Margin'], ['spd', 'Sold/day'], [null, 'Recipe from']];
   const est = '<span class="warn" title="estimated"> est.</span>';
@@ -957,21 +1004,22 @@ function renderScan() {
   const minNet = +$('minNet').value * 10000, minSpd = +$('minSpd').value, minSellN = +$('minSellN').value;
   const favs = new Set(state.cfg.favorites || []);
   scanData.items.forEach((i) => { i.fav = favs.has(i.id) ? 1 : 0; });
-  const ok = scanData.items.filter((i) => i.spd >= minSpd && i.sellN >= minSellN && (i.cls === 'usual' ? (i.medNet || 0) >= minNet : i.net >= minNet));
+  const hit = quickFilter('qScan'), found = hit.on ? scanData.items.filter((i) => hit(i.name)) : scanData.items; // the counts on the tabs follow the filter
+  const ok = found.filter((i) => i.spd >= minSpd && i.sellN >= minSellN && (i.cls === 'usual' ? (i.medNet || 0) >= minNet : i.net >= minNet));
   // Top row: which set of items. A custom list shows all its items, whatever the filters say.
   const lists = scanData.lists || [], L = lists.find((l) => l.key === list);
   if (!L) list = '';
   const inList = L ? new Map(L.items.map((i) => [i.id, i])) : null;
   $('lists').innerHTML = listButtons(lists);
-  const pool = L ? scanData.items.filter((i) => inList.has(i.id)) : ok;
+  const pool = L ? found.filter((i) => inList.has(i.id)) : ok;
   if (!L && tab === 'all') tab = 'persistent';
   // on a list, "All" shows every item of the list; the group tabs beside it apply the filters like everywhere else
   const okIds = new Set(ok.map((i) => i.id)), fpool = L ? pool.filter((i) => okIds.has(i.id)) : pool;
   $('tabs').innerHTML = (L ? `<button class="${tab === 'all' ? 'on' : ''}" onclick="tab='all';renderScan()">All (${pool.length})</button>` : '') +
     TABS.map(([k, n]) => `<button class="${k === tab ? 'on' : ''}" onclick="tab='${k}';renderScan()">${n} (${fpool.filter((i) => i.cls === k).length})</button>`).join('') +
-    `<button class="${tab === 'fav' ? 'on' : ''}" onclick="tab='fav';renderScan()">★ Favorites (${(L ? pool : scanData.items).filter((i) => i.fav).length})</button>`;
-  const rows = (tab === 'all' ? pool : tab === 'fav' ? (L ? pool : scanData.items).filter((i) => i.fav) : fpool.filter((i) => i.cls === tab)).sort((a, b) => sortK === 'name' ? sortDir * a.name.localeCompare(b.name) : sortDir * ((a[sortK] ?? -1e18) - (b[sortK] ?? -1e18)));
-  const shown = rows.length; rows.length = Math.min(rows.length, 300);
+    `<button class="${tab === 'fav' ? 'on' : ''}" onclick="tab='fav';renderScan()">★ Favorites (${(L ? pool : found).filter((i) => i.fav).length})</button>`;
+  const rows = (tab === 'all' ? pool : tab === 'fav' ? (L ? pool : found).filter((i) => i.fav) : fpool.filter((i) => i.cls === tab)).sort((a, b) => sortK === 'name' ? sortDir * a.name.localeCompare(b.name) : sortDir * ((a[sortK] ?? -1e18) - (b[sortK] ?? -1e18)));
+  const shown = rows.length; rows.length = Math.min(rows.length, 300); hit.count(shown);
   // the three instant filters do nothing on a custom list or on Favorites, so grey them out there instead of looking broken
   const noFilter = tab === 'all' || tab === 'fav';
   for (const id of ['minNet', 'minSpd', 'minSellN']) { $(id).disabled = noFilter; $(id).parentElement.title = noFilter ? 'Not applied on this tab: it shows all of its items' : ''; $(id).parentElement.style.opacity = noFilter ? .5 : 1; }
@@ -988,7 +1036,7 @@ function renderScan() {
   document.querySelectorAll('#scan th[data-k]').forEach((th) => th.onclick = () => { const k = th.dataset.k; if (k === sortK) sortDir = -sortDir; else { sortK = k; sortDir = -1; } renderScan(); });
 }
 
-async function watch(id, name) { await post({ addWatch: { id, name } }); await loadState(); $('watch').scrollIntoView({ behavior: 'smooth' }); }
+async function watch(id, name) { $('qWatch').value = ''; await post({ addWatch: { id, name } }); await loadState(); $('watch').scrollIntoView({ behavior: 'smooth' }); }
 async function toggleFav(id) {
   const f = state.cfg.favorites || []; // update at once, then save
   state.cfg.favorites = f.includes(id) ? f.filter((x) => x !== id) : [...f, id];
@@ -1040,14 +1088,14 @@ $('listCopy').onclick = async () => {
     const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0';
     document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); $('listCopy').focus();
   }
-  $('listMsg').innerHTML = ok ? `<b class="good">Copied ${state.watch.length} items.</b> In game press Scan prices, then Ctrl+V.` : 'The browser did not allow copying.';
+  $('listMsg').innerHTML = ok ? `<b class="good">Copied ${state.watch.length} items.</b> In game press Export at the auction house, then Paste new watched list, then Ctrl+V.` : 'The browser did not allow copying.';
 };
 const ahPost = async (body) => (await fetch('/api/ahlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 document.addEventListener('paste', async (e) => {
   const text = e.clipboardData?.getData('text') || '';
   if (/^\s*WFP1;/.test(text)) { e.preventDefault(); return addScan(text); }
   if (!/^\s*WFA1;/.test(text)) {
-    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = `<span class="bad">${/^\s*WFL1;/.test(text) ? 'That is the watched list. It goes into the addon: press Scan prices in game and paste it there.' : 'That is not a trade log or a price scan from the addon. Press Copy log or Scan prices in game, then Ctrl+C.'}</span>`; }
+    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = `<span class="bad">${/^\s*WFL1;/.test(text) ? 'That is the watched list. It goes into the addon: press Export at the auction house, then Paste new watched list.' : 'That is not a trade log or a price scan from the addon. Press Export in game, then Ctrl+C.'}</span>`; }
     return;
   }
   e.preventDefault();
@@ -1150,12 +1198,14 @@ async function loadDeals() {
 function drawDeals() {
   const d = dealData; if (!d) return;
   $('dealHead').textContent = `${d.total} items, sold on ${sellPick === 'best' ? 'whichever house pays more' : sellPick}`;
-  $('dealKinds').innerHTML = Object.entries(KINDS).map(([k, [n]]) => `<button class="${k === dealKind ? 'on' : ''}" onclick="dealKind='${k}';drawDeals()">${n} (${k ? d.counts[k] : d.total})</button>`).join('');
-  const rows = d.items.filter((i) => !dealKind || i.how === dealKind).sort((a, b) => b.day - a.day).slice(0, 60);
+  const hit = quickFilter('qDeals'), items = d.items.filter((i) => hit(i.name));
+  $('dealKinds').innerHTML = Object.entries(KINDS).map(([k, [n]]) => `<button class="${k === dealKind ? 'on' : ''}" onclick="dealKind='${k}';drawDeals()">${n} (${hit.on ? items.filter((i) => !k || i.how === k).length : k ? d.counts[k] : d.total})</button>`).join('');
+  const ofKind = items.filter((i) => !dealKind || i.how === dealKind), rows = ofKind.sort((a, b) => b.day - a.day).slice(0, 60);
+  hit.note(ofKind.length, dealKind ? d.counts[dealKind] : d.total);
   $('dealNote').textContent = KINDS[dealKind][1] + ' Profit is after the cut. The deposit comes back when it sells.' + (rows.length === 60 ? ' The best 60 are shown.' : '');
   morph($('deals'), '<tr data-key="head"><th>Item</th><th style="text-align:left">Buy</th><th style="text-align:left">Sell</th><th>Profit each</th><th title="Up to 20 pieces, never more than sell in a day or are listed, if you get them all at the lowest price">For up to 20</th><th>Margin</th><th title="For one, 24 hours. Lost if it does not sell.">Deposit</th><th title="Region-wide, all houses">Sold a day</th><th style="text-align:left">How</th></tr>' + (rows.map((i) => `<tr data-key="${i.id}"><td style="white-space:normal">${icon(i.id)}<a href="#" onclick='watch(${i.id}, ${JSON.stringify(i.name).replace(/'/g, "&#39;")});return false' title="Watch this item">${esc(i.name)}</a>${whLink(i.id)}</td>
     <td style="text-align:left"><b>${coin(i.buy)}</b> on ${i.buyOn}<div class="mute" style="font-size:12px">${i.qty} listed in all</div></td><td style="text-align:left"><b>${coin(i.sell)}</b> on ${i.sellOn}<div class="mute" style="font-size:12px">${Math.round(i.cut * 100)}% cut</div></td>
-    <td class="good">${coin(i.net)}</td><td class="good"><b>${coin(i.day)}</b><div class="mute" style="font-size:12px">${i.units} piece${i.units === 1 ? '' : 's'}</div></td><td>${pct(i.margin)}</td><td>${coin(i.dep)}</td><td>${i.spd.toFixed(1)}</td><td style="text-align:left" title="${esc(KINDS[i.how][1])}">${KINDS[i.how][0]}</td></tr>`).join('') || '<tr><td colspan="9" class="mute">Nothing fits. Lower the profit or the sales per day.</td></tr>'));
+    <td class="good">${coin(i.net)}</td><td class="good"><b>${coin(i.day)}</b><div class="mute" style="font-size:12px">${i.units} piece${i.units === 1 ? '' : 's'}</div></td><td>${pct(i.margin)}</td><td>${coin(i.dep)}</td><td>${i.spd.toFixed(1)}</td><td style="text-align:left" title="${esc(KINDS[i.how][1])}">${KINDS[i.how][0]}</td></tr>`).join('') || `<tr><td colspan="9" class="mute">${hit.on ? 'Nothing here matches the filter.' : 'Nothing fits. Lower the profit or the sales per day.'}</td></tr>`));
 }
 // ---- the houses this profile can use, and what each would leave you for the item in the add form ----
 const myHouses = () => [state?.cfg.buy, state?.cfg.sell].filter(Boolean).sort((a, b) => (a === 'neutral') - (b === 'neutral')).reverse();
@@ -1210,8 +1260,10 @@ function renderStock(d) {
   $('stockHead').innerHTML = !logged.length ? 'nothing bought is waiting to be listed'
     : `${sum(logged, (e) => e.n)} items not on auction, <b style="color:var(--ink)">worth ${coin(sum(logged, (e) => e.worth))}</b> after the cut, ${coin(sum(logged, (e) => paid(e)))} paid${noWorth ? `, ${noWorth} without a known value` : ''}${extra.length ? `, plus ${coin(sum(extra, (e) => e.worth))} of items not logged as held` : ''}`;
   const small = (x) => `<div class="mute" style="font-size:12px;font-weight:400;white-space:normal">${x}</div>`;
-  morph($('stock'), !stockItems.length ? '' : `<tr data-key="head"><th style="text-align:left">Item</th><th title="What reaches you if all of them sell at today's lowest price on the house you picked, after its cut. Deposit not counted.">Worth now</th><th title="Worth now less what you paid">Profit</th><th style="text-align:left" title="One item, after each house's cut">Where to sell, each after the cut</th></tr>` +
+  const hit = quickFilter('qStock'), nHit = stockItems.filter((e) => hit(e.name)).length; hit.note(nHit, stockItems.length);
+  morph($('stock'), !nHit ? '' : `<tr data-key="head"><th style="text-align:left">Item</th><th title="What reaches you if all of them sell at today's lowest price on the house you picked, after its cut. Deposit not counted.">Worth now</th><th title="Worth now less what you paid">Profit</th><th style="text-align:left" title="One item, after each house's cut">Where to sell, each after the cut</th></tr>` +
     stockItems.map((e, i) => {
+      if (!hit(e.name)) return ''; // the buttons count on the place in the whole list
       const n = qty(e), gain = e.paid != null && e.worth != null ? e.worth - e.paid : null, failed = e.rows.filter((t) => t.status !== 'holding').length;
       const where = e.where.length ? e.where.join(', ') : counted ? 'not seen by the addon yet: may be in the bank or in mail not opened since' : '';
       const diff = !n || !e.seen || e.seen === n ? '' : e.seen < n ? `addon saw ${e.seen} of ${n}` : `addon saw ${e.seen}, ${e.seen - n} more than logged`, own = e.own ? `not counting ${e.own} you removed` : '', key = String(e.id || e.name);
@@ -1236,13 +1288,14 @@ function stockKeep(i, count) {
   keepOpen = null; tradePost({ keep: { item_id: e.id || null, item: e.name, qty: n } });
 }
 function renderKept(d) {
-  const k = d.kept || [];
+  const hit = quickFilter('qStock'), k = (d.kept || []).filter((t) => hit(t.item));
   morph($('stockKept'), !k.length ? '' : `<details data-key="kept" style="margin-top:8px"><summary style="cursor:pointer;font-size:13px">Removed by you <span class="mute">${k.reduce((a, t) => a + (t.qty || 1), 0)}, cost not counted</span></summary>` +
     k.map((t) => `<div data-key="${t.id}" style="margin:4px 0;font-size:13px">${t.item_id ? icon(t.item_id) : ''}${t.qty || 1} × ${esc(t.item)} <span class="mute">${t.buy_price != null ? `paid ${coin(t.buy_price * (t.qty || 1))}` : 'price not logged'}</span> <button style="padding:1px 8px;font-size:12px" onclick="tradePost({unkeep:${t.id}})">Put back</button></div>`).join('') + '</details>');
 }
 function stockOpen(i, house) {
   const e = stockItems[i]; if (!e) return;
   $('tradesBox').open = true;
+  if ($('qTrades').value) { $('qTrades').value = ''; renderTrades(); } // or the item could be filtered out there
   if (e.rows.some((t) => t.status === 'holding')) {
     const k = holdItems.indexOf(e.rows.find((t) => t.status === 'holding').item), o = house ? e.opts.find((x) => x.h === house) : e.pick; // fill in the house and one copper under its lowest price
     if (o && k >= 0) { $('hH' + k).value = o.h; if (o.low) $('hP' + k).value = o.low / 10000 >= 1 ? `${Math.floor((o.low - 1) / 10000)}g ${Math.floor((o.low - 1) % 10000 / 100)}s ${(o.low - 1) % 100}c` : `${Math.floor((o.low - 1) / 100)}s ${(o.low - 1) % 100}c`; holdHint(k); }
@@ -1301,14 +1354,17 @@ function renderTrades() {
   loadActivity();
   renderStock(d);
   const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '';
-  let invested = 0, realized = 0, lost = 0, openNet = 0, openDep = 0, nOpen = 0, nSold = 0, scrap = 0, noVendor = 0, openList = 0, openPay = 0, nGoing = 0, goNet = 0, resale = 0, noBack = 0;
+  let invested = 0, realized = 0, lost = 0, openNet = 0, openDep = 0, nOpen = 0, nSold = 0, scrap = 0, noVendor = 0, openList = 0, openPay = 0, nGoing = 0, goNet = 0, resale = 0, noBack = 0, nOver = 0, overList = 0; // over: time is up, so no longer on sale, but the mail is not logged yet
+  const earned = new Map(); // profit per item after lost deposits, for the hover on "Profit so far"
+  const earn = (t, v, n) => { const e = earned.get(t.item) || { id: t.item_id, n: 0, v: 0 }; e.n += n; e.v += v; earned.set(t.item, e); };
+  const onSale = new Map(); // what is listed on each auction house, for the hover on "On sale right now"
   const backHouses = new Set();
   const rows = d.trades.map((t) => {
     const cut = d.cuts[t.sell_house] ?? 0.05, q = t.qty || 1;
     const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : null; // deposit comes back on a sale
     let result = null;
-    if (t.status === 'sold') { result = net; realized += net || 0; nSold++; }
-    else if (t.status === 'expired' || t.status === 'cancelled') { result = -(t.deposit || 0); lost += t.deposit || 0; if (!t.relisted) invested += (t.buy_price || 0) * q; }
+    if (t.status === 'sold') { result = net; realized += net || 0; nSold++; earn(t, net || 0, q); }
+    else if (t.status === 'expired' || t.status === 'cancelled') { result = -(t.deposit || 0); lost += t.deposit || 0; earn(t, -(t.deposit || 0), 0); if (!t.relisted) invested += (t.buy_price || 0) * q; }
     const stillMine = t.status !== 'sold' && !t.pending && !t.relisted; // a failed auction that was relisted lives on as its new row
     if (stillMine) { scrap += (t.vendor || 0) * q; if (t.vendor == null) noVendor++; }
     // Second worst case: the unsold item goes back on the house it came from at today's lowest price (vendor price if nothing is listed there).
@@ -1318,7 +1374,7 @@ function renderTrades() {
     if (t.status === 'sold') { /* counted above */ }
     else if (t.status === 'expired' || t.status === 'cancelled') { /* counted above */ }
     else if (t.pending) { nGoing++; goNet += net || 0; }
-    else { invested += (t.buy_price || 0) * q; if (t.status === 'listed') { openList += (t.list_price || 0) * q; openPay += Math.round((t.list_price || 0) * (1 - cut) * q); openNet += net || 0; openDep += t.deposit || 0; nOpen++; } }
+    else { invested += (t.buy_price || 0) * q; if (t.status === 'listed') { openNet += net || 0; openDep += t.deposit || 0; nOpen++; if (expiryAt(t) < Date.now()) { nOver++; overList += (t.list_price || 0) * q; } else { openList += (t.list_price || 0) * q; openPay += Math.round((t.list_price || 0) * (1 - cut) * q); const h = t.sell_house || 'house not set', o = onSale.get(h) || { n: 0, list: 0, pay: 0 }; o.n++; o.list += (t.list_price || 0) * q; o.pay += Math.round((t.list_price || 0) * (1 - cut) * q); onSale.set(h, o); } } }
     const book = t.status !== 'listed' ? '' : t.pending ? `<span class="good">Sold, ${goldAt(t.pending)}</span>` : t.onBook == null ? '<span class="mute">not tracked</span>'
       : t.maybeSold ? `<b class="warn">Possibly sold.</b> <span class="warn">Only ${t.onBook} left at this price on the order book and you have ${t.mineAtPrice} logged (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
       : t.maybeExpired ? `<b class="warn">Possibly expired.</b> <span class="warn">It is off the order book and its time is up (scanned ${ago(t.bookScan)}). Check your mailbox, then mark it.</span>`
@@ -1347,22 +1403,34 @@ function renderTrades() {
   const failedRows = d.trades.filter((t) => t.status === 'expired' || t.status === 'cancelled'), nFail = failedRows.length, nRelisted = failedRows.filter((t) => t.relisted === 1).length, nKept = failedRows.filter((t) => t.relisted === 2).length;
   const done = realized - lost, sure = done + goNet, best = sure + openNet, worst = sure - openDep, worstCash = worst - invested + scrap;
   // ---------- sold, gold still on its way: counts as sold only once its mail is in the addon's log ----------
+  renderGameCheck(d.game || []);
   const coming = d.pending || [], total = (f) => coming.reduce((a, p) => a + (f(p) || 0), 0);
   const comingNet = total((p) => p.net), comingProfit = total((p) => p.profit), comingUnits = total((p) => p.qty), comingUnknown = coming.filter((p) => p.profit == null).length;
+  const goHit = quickFilter('qComing');
   morph($('tComing'), !coming.length ? '' : `<details class="coming" data-key="coming" style="margin-top:14px" open><summary style="cursor:pointer"><b>Sold, gold on its way:</b> ${coin(comingNet)} after the cut, <b class="${tone(comingProfit)}">${coin(comingProfit)} profit</b></summary>
-    <div class="tablewrap"><table><tr><th style="text-align:left">Item</th><th>Sold at, each</th><th>After the cut</th><th>Profit</th><th>Gold</th></tr>${coming.map((p, i) => `<tr data-key="c${i}"><td style="text-align:left">${icon(p.item_id)}${esc(p.item)}${p.qty > 1 ? ` ×${p.qty}` : ''}</td><td>${coin(p.unit)}</td><td>${coin(p.net)}</td><td class="${tone(p.profit)}">${p.profit == null ? '<span class="mute" title="No matching auction with a buy price in My trades">not known</span>' : coin(p.profit)}</td><td style="white-space:nowrap">${goldAt(p.due)}</td></tr>`).join('')}</table></div>
+    <div class="qf"><input id="qComing" type="search" aria-label="Filter the sold items" placeholder="Filter by item" autocomplete="off"><span class="mute" role="status"></span></div>
+    <div class="tablewrap"><table><tr data-key="head"><th style="text-align:left">Item</th><th>Sold at, each</th><th>After the cut</th><th>Profit</th><th>Gold</th></tr>${coming.map((p, i) => !goHit(p.item) ? '' : `<tr data-key="c${i}"><td style="text-align:left">${icon(p.item_id)}${esc(p.item)}${p.qty > 1 ? ` ×${p.qty}` : ''}</td><td>${coin(p.unit)}</td><td>${coin(p.net)}</td><td class="${tone(p.profit)}">${p.profit == null ? '<span class="mute" title="No matching auction with a buy price in My trades">not known</span>' : coin(p.profit)}</td><td style="white-space:nowrap">${goldAt(p.due)}</td></tr>`).join('')}</table></div>
     <div class="mute" style="font-size:12px">Not in "Profit so far" yet: that changes when you collect the mail and paste the log.</div></details>`);
-  morph($('topFigs'), `<div title="${nSold} sold for ${coin(realized)} profit, less ${coin(lost)} of deposits lost on failed listings"><span>Profit so far</span><b class="${tone(done)}">${coin(done)}</b></div>
-${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comingUnits} sold item${comingUnits === 1 ? '' : 's'} whose mail is not in the trade log yet${comingUnknown ? `; ${comingUnknown} without a known buy price` : ''}"><span>Profit on its way</span><b class="${tone(comingProfit)}">${coin(comingProfit)}</b></div>
-` : ''}    <div title="${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell"><span>On sale right now</span><b>${coin(openList)}</b></div>`);
+  goHit.note(coming.filter((p) => goHit(p.item)).length, coming.length);
+  const whereRow = (name, o, cls) => `<tr class="${cls}"><td>${esc(name[0].toUpperCase() + name.slice(1))}</td><td>${o.n}</td><td>${coin(o.list)}</td><td>${coin(o.pay)}</td></tr>`;
+  const wherePop = !nOpen ? '' : `<div class="pop"><table><tr><th>On sale at</th><th>Auctions</th><th>Listed for</th><th>After the cut</th></tr>${[...onSale].sort((a, b) => b[1].list - a[1].list).map(([h, o]) => whereRow(h, o, '')).join('')}${onSale.size > 1 ? whereRow('Total', { n: nOpen - nOver, list: openList, pay: openPay }, 'sum') : ''}</table>${nOver ? `<p>Not counted: ${nOver} finished auction${nOver === 1 ? '' : 's'} listed for ${coin(overList)}. Collect the mail and paste the log.</p>` : ''}</div>`;
+  const popRow = (cells, cls = '') => `<tr class="${cls}">${cells.map((c) => `<td>${c}</td>`).join('')}</tr>`, gain = (v) => `<em class="${tone(v)}">${coin(v)}</em>`;
+  const ranked = [...earned].sort((a, b) => b[1].v - a[1].v), top10 = ranked.filter(([, e]) => e.v > 0).slice(0, 10), rest = ranked.slice(top10.length);
+  const earnPop = !top10.length ? '' : `<div class="pop"><table><tr><th>Top ${top10.length} earners</th><th>Sold</th><th>Profit</th></tr>${top10.map(([name, e]) => popRow([icon(e.id) + esc(name), e.n, gain(e.v)])).join('')}${rest.length ? popRow([`${rest.length} other item${rest.length === 1 ? '' : 's'}`, rest.reduce((a, [, e]) => a + e.n, 0), gain(rest.reduce((a, [, e]) => a + e.v, 0))]) : ''}${popRow(['Total', ranked.reduce((a, [, e]) => a + e.n, 0), gain(done)], 'sum')}</table><p>After the cut and ${coin(lost)} of lost deposits.</p></div>`;
+  const byItem = new Map();
+  for (const p of coming) { const g = byItem.get(p.item) || { id: p.item_id, n: 0, net: 0, profit: 0, unknown: 0 }; g.n += p.qty || 0; g.net += p.net || 0; if (p.profit == null) g.unknown++; else g.profit += p.profit; byItem.set(p.item, g); }
+  const comePop = !coming.length ? '' : `<div class="pop"><table><tr><th>Sold item</th><th>Sold</th><th>Revenue</th><th>Profit</th></tr>${[...byItem].sort((a, b) => b[1].net - a[1].net).map(([name, g]) => popRow([icon(g.id) + esc(name), g.n, coin(g.net), g.unknown ? '<em class="mute">not known</em>' : gain(g.profit)])).join('')}${byItem.size > 1 ? popRow(['Total', comingUnits, coin(comingNet), gain(comingProfit)], 'sum') : ''}</table><p>Revenue is after the cut.${comingUnknown ? ` ${comingUnknown} without a known buy price.` : ''}</p></div>`;
+  morph($('topFigs'), `<div class="where" tabindex="0"><span>Profit so far</span><b class="${tone(done)}">${coin(done)}</b>${earnPop}</div>
+${coming.length ? `    <div class="where" tabindex="0"><span>Profit on its way</span><b class="${tone(comingProfit)}">${coin(comingProfit)}</b>${comePop}</div>
+` : ''}    <div class="where" tabindex="0"><span>On sale right now</span><b>${coin(openList)}</b>${wherePop}</div>`);
   const soFar = `${coin(done)} so far${goNet ? ` + ${coin(goNet)} on its way` : ''}`;
   morph($('tTotalsOld'), d.trades.length ? `
-    <div><span>Profit so far</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold for ${coin(realized)} profit, ${coin(lost)} of deposits lost on failed listings</span></div>
+    <div class="where" tabindex="0"><span>Profit so far</span><b class="big ${tone(done)}">${coin(done)}</b><span>${nSold} sold for ${coin(realized)} profit, ${coin(lost)} of deposits lost on failed listings</span>${earnPop}</div>
     <div><span>Failed so far</span><b class="big ${lost ? 'bad' : ''}">${nFail} auction${nFail === 1 ? '' : 's'}</b><span><b class="${lost ? 'bad' : ''}">${coin(lost)}</b> of deposits lost${nFail ? `, ${coin(Math.round(lost / nFail))} each on average` : ''}${nRelisted ? ` · ${nRelisted} relisted` : ''}${nKept ? ` · ${nKept} removed from inventory` : ''}${nFail - nRelisted - nKept > 0 ? ` · ${nFail - nRelisted - nKept} still in your bags` : ''}${nSold + nFail ? ` · ${Math.round(nFail / (nSold + nFail) * 100)}% of finished auctions` : ''}</span></div>
     <div><span>Best case profit: everything listed sells</span><b class="big ${tone(best)}">${coin(best)}</b><span>${soFar} + ${coin(openNet)} still to come; deposits come back</span></div>
     <div><span>Second worst case: nothing more sells, leftovers resold on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big ${tone(worst - invested + resale)}">${coin(worst - invested + resale)}</b><span>${soFar} − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(resale)} from reselling them at today's lowest price there, after that house's cut${noBack ? ` (${noBack} rows have no listing there: vendor price used)` : ''}. Relisting deposits are not counted</span></div>
     <div><span>Worst case profit: nothing more sells</span><b class="big ${tone(worstCash)}">${coin(worstCash)}</b><span>${soFar} − ${coin(openDep)} deposits lost − ${coin(invested)} paid for unsold items + ${coin(scrap)} from vendoring them${noVendor ? ` (${noVendor} rows have no vendor price)` : ''}. If you keep the items instead of vendoring: ${coin(worst)} in cash results, with ${coin(invested)} of stock in your bags</span></div>
-    <div><span>On sale right now</span><b class="big">${coin(openList)}</b><span>${nOpen} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell</span></div>
+    <div class="where" tabindex="0"><span>On sale right now</span><b class="big">${coin(openList)}</b><span>${nOpen - nOver} auctions at their listed prices; ${coin(openPay)} reaches you after the cut if all sell</span>${wherePop}</div>
     <div><span>In deposits right now</span><b class="big">${coin(openDep)}</b><span>paid on the ${nOpen} live auctions; returned on a sale, lost on expiry</span></div>
     <div><span>Frozen right now</span><b class="big">${coin(invested + openDep)}</b><span>${coin(invested)} paid for unsold items + ${coin(openDep)} in deposits</span></div>
     <div><span>Resell value: everything unsold back on ${esc([...backHouses].join(' / ') || 'the buy house')}</span><b class="big">${coin(resale)}</b><span>at today's lowest price there, after that house's cut, against ${coin(invested)} paid: <b class="${tone(resale - invested)}">${coin(resale - invested)}</b>${noBack ? ` · ${noBack} rows have no listing there, vendor price used` : ''}. Relisting deposits and falling prices not counted</span></div>
@@ -1375,8 +1443,9 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
   for (const t of d.trades) if (t.status === 'holding') held.set(t.item, (held.get(t.item) || 0) + 1);
   holdItems = [...held.keys()];
   holdVendor = holdItems.map((name) => d.trades.find((t) => t.item === name)?.vendor ?? null);
-  morph($('tHold'), held.size ? `<p style="margin:10px 0 4px"><b>Holding, not listed yet.</b> <span class="mute">Set one price to list every copy of an item at once. The deposit is the vendor price × the rate for the house and length; type the game's figure to override it.</span></p>` +
-    holdItems.map((name, i) => `<div class="bar" data-key="${esc(name)}" style="margin:4px 0"><b style="min-width:220px">${esc(name)} ×${held.get(name)}</b>
+  const hit = quickFilter('qTrades'); // rows below that do not match are hidden, so prices typed there stay
+  morph($('tHold'), held.size ? `<p ${holdItems.some((n) => hit(n)) ? '' : 'hidden'} style="margin:10px 0 4px"><b>Holding, not listed yet.</b> <span class="mute">Set one price to list every copy of an item at once. The deposit is the vendor price × the rate for the house and length; type the game's figure to override it.</span></p>` +
+    holdItems.map((name, i) => `<div class="bar" data-key="${esc(name)}" ${hit(name) ? '' : 'hidden'} style="margin:4px 0"><b style="min-width:220px">${esc(name)} ×${held.get(name)}</b>
       <label>Sold on <select id="hH${i}" onchange="holdHint(${i})">${myHouses().map((h) => `<option>${h}</option>`).join('')}</select></label>
       <label title="Unit price for ONE item">Listed at, <b>each</b> <input id="hP${i}" type="text" inputmode="decimal" placeholder="e.g. 44s" style="width:110px"></label>
       <label>Listed for <select id="hT${i}" onchange="holdHint(${i})"><option value="2">2 hours</option><option value="8">8 hours</option><option value="24" selected>24 hours</option></select></label>
@@ -1438,11 +1507,12 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
   const TABSETS = { open: ['listed', 'holding'], coming: ['coming'], sold: ['sold'], failed: ['expired', 'cancelled'] };
   const inTab = (k, t) => TABSETS[k].includes(t.pending ? 'coming' : t.status);
   if (tradeTab === 'coming' && !nGoing) tradeTab = 'open';
-  const nTab = (k) => d.trades.filter((t) => inTab(k, t)).length;
+  const nTab = (k) => d.trades.filter((t) => inTab(k, t) && hit(t.item)).length;
   morph($('tTabs'), [['open', 'Open'], ...(nGoing ? [['coming', 'Gold on its way']] : []), ['sold', 'Sold'], ['failed', 'Failed']].map(([k, n]) => `<button class="${tradeTab === k ? 'on' : ''}" onclick="setTradeTab('${k}')">${n} ${nTab(k)}</button>`).join(''));
-  const groups = new Map();
-  for (const r of rows) if (inTab(tradeTab, r.t)) (groups.get(r.t.item) || groups.set(r.t.item, []).get(r.t.item)).push(r);
+  const groups = new Map(), tabItems = new Set();
+  for (const r of rows) if (inTab(tradeTab, r.t) && tabItems.add(r.t.item) && hit(r.t.item)) (groups.get(r.t.item) || groups.set(r.t.item, []).get(r.t.item)).push(r);
   tradeGroups = [...groups.keys()];
+  hit.note(tradeGroups.length, tabItems.size);
   const avg = (list, f) => { const v = list.map(f).filter((x) => x != null); return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length) : null; };
   const qsum = (g) => g.reduce((n, r) => n + r.q, 0);
   const day = (ms) => dayTime(ms);
@@ -1495,7 +1565,7 @@ ${coming.length ? `    <div title="${coin(comingNet)} after the cut from ${comin
       return row + (lopen ? `<tr class="lotrows" data-key="r:${esc(name + '|' + k)}"><td colspan="7" style="padding:4px 0 10px 26px"><div class="tablewrap"><table>${fullHead}${l.map((r) => r.html).join('')}</table></div></td></tr>` : '');
     }).join('');
   }).join('');
-  morph($('trades'), !tradeGroups.length ? `<tr><td class="mute" style="text-align:left;padding:10px 0">${tradeTab === 'open' ? 'Nothing listed or held right now.' : tradeTab === 'coming' ? 'No gold on its way.' : tradeTab === 'sold' ? 'Nothing marked sold yet.' : 'No failed auctions.'}</td></tr>`
+  morph($('trades'), !tradeGroups.length ? `<tr><td class="mute" style="text-align:left;padding:10px 0">${tabItems.size ? 'Nothing on this tab matches the filter.' : tradeTab === 'open' ? 'Nothing listed or held right now.' : tradeTab === 'coming' ? 'No gold on its way.' : tradeTab === 'sold' ? 'Nothing marked sold yet.' : 'No failed auctions.'}</td></tr>`
     : `<tr><th style="text-align:left">Item</th>${HEADS.map((x) => `<th>${x}</th>`).join('')}<th></th></tr>` + grouped);
   $('tGroupBtns').hidden = !d.trades.length;
 }
@@ -1505,6 +1575,17 @@ $('pfBox').addEventListener('toggle', () => localStorage.setItem('pfBoxOpen', $(
 const pfKey = (ms) => { const x = new Date(ms); return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0'); };
 const pfDate = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d, 12); }, pfName = dateText({ day: 'numeric', month: 'short' });
 let pfFree = null; // free gold as worked out now, for "I have this much now"
+// Whether My trades agrees with the game's own list of auctions, which comes with Copy log
+function renderGameCheck(lists) {
+  morph($('gameCheck'), lists.map((g) => {
+    const when = `${new Date(g.at * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} (${ago(g.at)})`, who = `${esc(g.who)}, ${esc(g.house)}`;
+    const line = (kind) => g.diffs.filter((x) => x.kind === kind), li = (x) => `<li data-key="${x.item_id}">${esc(x.item)}: ${x.kind === 'price' ? 'the price here is not the one in game' : `${x.game} in game, ${x.page} here`}</li>`;
+    const wrong = [...line('missing'), ...line('price')], gone = line('gone'), ul = (l) => `<ul style="margin:2px 0;padding-left:18px">${l.map(li).join('')}</ul>`;
+    return `<div data-key="${esc(g.who + g.house)}">` + (g.diffs.length ? '' : `<span class="good">✓ Matches the game.</span> ${who}: ${g.units} on auction for ${coin(g.value)}, as listed in game at ${when}.`) +
+      (wrong.length ? `<div class="bad"><b>This page does not match the game.</b> ${who}, as listed in game at ${when}:</div>${ul(wrong)}` : '') +
+      (gone.length ? `<div class="warn">No longer up in game, still listed here. ${who}, read at ${when}. They sold or ran out: collect the mail and paste a new export. If the mailbox is already empty, this page is wrong.</div>${ul(gone)}` : '') + '</div>';
+  }).join(''));
+}
 function renderPortfolio(d, rows, s) {
   const tone = (v) => v > 0 ? 'good' : v < 0 ? 'bad' : '', moves = d.gold || [], today = pfKey(Date.now());
   let stock = 0, going = 0, nGoing = 0, dep = 0; // sold with the gold still on its way is neither stock nor listed any more
@@ -1517,12 +1598,16 @@ function renderPortfolio(d, rows, s) {
     if (t.status === 'sold') { x.sold += q; x.sales += net || 0; }
     else if (t.status === 'expired' || t.status === 'cancelled') { x.failed += q; x.lost += t.deposit || 0; }
   }
+  // gold on the characters that the trades and the lines below do not explain: put in or taken out on the day it showed
+  const seen = d.goldSeen || [], other = seen.at(-1)?.diff || 0, wallets = (d.capital || []).map((n) => (d.wallets || []).find((x) => x.who === n) || { who: n });
+  const counted = seen.length > 0, readAt = counted ? Math.min(...wallets.map((x) => x.t)) : null;
+  for (const [i, g] of seen.entries()) at(pfKey(g.t * 1000)).io += g.diff - (i ? seen[i - 1].diff : 0);
   for (const m of moves) at(pfKey(m.t)).io += m.amount;
   at(today);
   const first = [...days.keys()].sort()[0]; // days without trades count too
   for (const x = pfDate(first); pfKey(x) < today; x.setDate(x.getDate() + 1)) at(pfKey(x));
   const list = [...days.values()].sort((a, b) => (a.k < b.k ? -1 : 1)), now = days.get(today);
-  const put = moves.reduce((a, m) => a + m.amount, 0), worth = put + s.done, free = worth - stock - going - dep, any = moves.length > 0;
+  const put = moves.reduce((a, m) => a + m.amount, 0) + other, worth = put + s.done, free = worth - stock - going - dep, any = moves.length > 0 || counted;
   let w = none.sales - none.lost;
   for (const x of list) { x.profit = x.sales - x.lost; w += x.profit + x.io; x.worth = w; }
   pfFree = free;
@@ -1536,12 +1621,18 @@ function renderPortfolio(d, rows, s) {
   morph($('pfBody'), `<div class="tfig">${tile('Portfolio worth', any ? coin(worth) : '–', '', any ? 'gold you put in plus profit; unsold items count at what you paid' : 'add your starting gold below')}
     ${tile('Gold you put in', any ? coin(put) : '–', '', 'starting gold, loans and outside gold, less what you took out')}
     ${tile('Profit so far', coin(s.done), tone(s.done), put > 0 ? `${s.done >= 0 ? '+' : ''}${Math.round(s.done / put * 100)}% on the gold you put in` : 'the same figure as at the top')}
-    ${tile('Free to invest', any ? coin(free) : '–', any && free < 0 ? 'bad' : '', any && free < 0 ? 'below zero: some gold put in is missing from the list below' : 'worked out; should match the gold on your characters and in collected mail')}</div>
+    ${tile('Free to invest', any ? coin(free) : '–', any && free < 0 ? 'bad' : '', any && free < 0 ? 'below zero: some gold put in is missing from the list below' : counted ? `the gold on ${wallets.map((x) => esc(x.who)).join(' and ')} when last copied, ${ago(readAt)}` : 'worked out; should match the gold on your characters and in collected mail')}</div>
     <h3 class="tmh">Where your gold is</h3><div class="pfbar" role="img" aria-label="Shares of unsold items, free gold and deposits">${parts.map((p) => `<i style="flex:${p[1]} 0 0;background:${p[2]}"></i>`).join('')}</div><div class="pfkey">${parts.map((p) => `<span><i style="background:${p[2]}"></i>${p[0]} <b>${coin(p[1])}</b></span>`).join('')}</div>
     <div class="pftwo"><div><h3 class="tmh">Profit each day <span class="mute">after the cut and lost deposits</span></h3><div class="pfplot${many}">${plot.map((x, i) => slot(x, i, col(x.profit, maxP, x.profit < 0 ? 'var(--bad)' : 'var(--good)', Math.round(x.profit / 1e4) + 'g', `${pfName(pfDate(x.k))}: ${coin(x.sales)} from sales, less ${coin(x.lost)} of deposits lost`))).join('')}</div></div>
     <div><h3 class="tmh">Items listed and sold each day</h3><div class="pfplot${many}">${plot.map((x, i) => slot(x, i, col(x.listed, maxL, 'var(--c-buy)', x.listed, `${pfName(pfDate(x.k))}: ${x.listed} listed`) + col(x.sold, maxL, 'var(--c-sell)', x.sold, `${pfName(pfDate(x.k))}: ${x.sold} sold`))).join('')}</div><div class="pfkey mute"><span><i style="background:var(--c-buy)"></i>Listed, relists included</span><span><i style="background:var(--c-sell)"></i>Sold</span></div></div></div>
     <h3 class="tmh">Day by day</h3><div class="tablewrap" style="max-height:360px;overflow-y:auto"><table><tr><th>Day</th><th>Listed</th><th>Sold</th><th>Failed</th><th>From sales</th><th>Deposits lost</th><th>Profit</th><th>Put in or out</th><th>Worth at end</th></tr>${[...list].reverse().map((x) => `<tr data-key="${x.k}"><td>${pfName(pfDate(x.k))}</td><td>${x.listed}</td><td>${x.sold}</td><td>${x.failed}</td><td>${coin(x.sales)}</td><td class="${x.lost ? 'bad' : ''}">${coin(-x.lost)}</td><td><b class="${tone(x.profit)}">${coin(x.profit)}</b></td><td>${x.io ? coin(x.io) : '–'}</td><td>${any ? coin(x.worth) : '–'}</td></tr>`).join('')}${none.sold || none.failed ? `<tr class="mute" data-key="none" title="Marked without a time; counted in the worth of every day"><td>No date</td><td>–</td><td>${none.sold}</td><td>${none.failed}</td><td>${coin(none.sales)}</td><td>${coin(-none.lost)}</td><td>${coin(none.sales - none.lost)}</td><td>–</td><td>–</td></tr>` : ''}</table></div>`);
-  morph($('pfMoves'), any ? moves.map((m) => `<div class="pfmove" data-key="m${m.id}"><span class="mute">${pfName(m.t)}</span><span>${esc(m.note || (m.amount > 0 ? 'Put in' : 'Taken out'))}</span><b>${coin(m.amount)}</b><button class="x" title="Remove this line" aria-label="Remove this line" onclick="if(confirm('Remove this line?'))goldPost({delete:${m.id}})">✕</button></div>`).join('') : '<div class="mute">Nothing yet. Add the gold you started with.</div>');
+  $('pfKind').querySelector('[value=now]').hidden = counted;
+  const mails = wallets.reduce((a, x) => a + (x.mail || 0), 0), missing = wallets.filter((x) => !x.t).map((x) => esc(x.who));
+  const names = [...new Set([...(d.wallets || []).map((x) => x.who), ...(d.capital || [])])].sort();
+  morph($('pfWallets'), !names.length ? '' : '<span class="mute">Gold that counts as capital:</span>' + names.map((n) => { const x = (d.wallets || []).find((w) => w.who === n); return `<label data-key="${esc(n)}"><input type="checkbox" value="${esc(n)}" ${(d.capital || []).includes(n) ? 'checked' : ''}> ${esc(n)} <b>${x ? coin(x.amount) : 'not read yet'}</b></label>`; }).join('') +
+    (mails ? `<span class="mute">and ${coin(mails)} sent between your characters, not collected yet</span>` : '') +
+    (missing.length ? `<span class="warn">Log in on ${missing.join(' and ')} once, then paste an export: until then the gold is worked out from your trades.</span>` : ''));
+  morph($('pfMoves'), any ? (counted ? `<div class="pfmove" data-key="other" title="The gold on these characters less what the lines below and your trades explain: quests, vendors, repairs, postage, gold from or to other characters"><span class="mute">${pfName(readAt * 1000)}</span><span>Other gold on ${wallets.map((x) => esc(x.who)).join(' and ')}, not from these trades</span><b>${coin(other)}</b><span></span></div>` : '') + moves.map((m) => `<div class="pfmove" data-key="m${m.id}"><span class="mute">${pfName(m.t)}</span><span>${esc(m.note || (m.amount > 0 ? 'Put in' : 'Taken out'))}</span><b>${coin(m.amount)}</b><button class="x" title="Remove this line" aria-label="Remove this line" onclick="if(confirm('Remove this line?'))goldPost({delete:${m.id}})">✕</button></div>`).join('') : '<div class="mute">Nothing yet. Add the gold you started with.</div>');
 }
 async function goldPost(body) {
   const r = await (await fetch('/api/gold', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
@@ -1554,6 +1645,7 @@ function pfForm() {
   $('pfHint').textContent = now ? 'Paste the addon log first, then type all the gold on your characters plus sales waiting in the mailbox that are already in the log. The difference is added as one line.' : 'Leave the day empty for today.';
 }
 $('pfKind').addEventListener('change', pfForm); pfForm();
+$('pfWallets').addEventListener('change', () => goldPost({ capital: [...$('pfWallets').querySelectorAll('input:checked')].map((x) => x.value) }));
 $('pfAdd').addEventListener('submit', async (e) => {
   e.preventDefault();
   const kind = $('pfKind').value, v = Math.round($('pfAmt').value * 1e4), day = $('pfDay').value;
@@ -1596,7 +1688,8 @@ function renderAnalytics(d, s) {
     <div><span>Return if everything listed sells</span><b class="big ${tone(s.openNet)}">${s.invested ? pct(s.openNet / s.invested) : '–'}</b><span>${coin(s.openNet)} on ${coin(s.invested)} of unsold stock</span></div>
     <div><span>Sell-through</span><b class="big">${closed ? pct(nSold / closed) : '–'}</b><span>${nSold} sold, ${nFail} failed, ${nOpen} still listed (${pct(nSold / d.trades.length)} of all rows sold so far)</span></div>
     <div><span>Speed</span><b class="big">${coin(Math.round(s.done / days))}/day</b><span>${coin(s.done)} over ${days.toFixed(1)} days since the first row${nTimed ? `; a sale takes ${(soldHours / nTimed).toFixed(1)} h on average from logging to marking it sold` : ''}</span></div>` : '');
-  const rows = [...items.values()].sort((a, b) => (b.profit + b.toCome) - (a.profit + a.toCome));
+  const hit = quickFilter('qAn'), rows = [...items.values()].filter((it) => hit(it.name)).sort((a, b) => (b.profit + b.toCome) - (a.profit + a.toCome));
+  hit.note(rows.length, items.size);
   morph($('tAnItems'), rows.length ? `<tr><th style="text-align:left">Item</th><th>Rows</th><th>Sold</th><th>Listed</th><th>Holding</th><th>Failed</th><th>Profit banked</th><th>Return on sold</th><th>Still to come</th><th>Worst case from here</th><th>Avg hours to sell</th></tr>` +
     rows.map((it) => { const w = -it.risk - it.stock + it.scrap; return `<tr data-key="${esc(it.name)}"><td style="text-align:left">${esc(it.name)}</td><td>${it.n}</td><td>${it.sold}</td><td>${it.open}</td><td>${it.hold}</td><td>${it.failed}</td>
       <td><b class="${tone(it.profit)}">${coin(it.profit)}</b></td><td>${it.cost ? pct(it.profit / it.cost) : '–'}</td><td class="${tone(it.toCome)}">${coin(it.toCome)}</td>
@@ -1690,6 +1783,7 @@ function lotMark(i, status) { // the oldest N rows of one lot
 }
 function attnOpen(i) {
   const a = attnList[i]; if (!a) return;
+  $('qTrades').value = '';
   tradeTab = 'open'; localStorage.setItem('tradeTab', 'open'); openGroups.add(a.name); renderTrades();
   document.querySelector(`#trades tr.grp[data-g="${tradeGroups.indexOf(a.name)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -1864,6 +1958,7 @@ function renderTiming(r) {
   $('tmMineBox').hidden = !mine.length;
   $('tmMineHead').textContent = `lowest price on ${d.sell} by time of day, against the item's own average. One week of data, so take it as a hint.`;
   $('tmMine').innerHTML = `<tr><th>Item</th><th>Sells highest</th><th>Against average</th>${blocks.map((b) => `<th class="blk">${b}</th>`).join('')}</tr>` + mine.map((x) => `<tr><td>${icon(x.id)}<a href="#" data-tm="${x.id}">${esc(x.name)}</a></td>${x.flat ? '<td class="mute">No clear pattern</td><td class="mute">–</td>' : `<td>${blocks[x.best]}</td><td>${tmPc(x.mx)}</td>`}${x.v.map((v, i) => `<td class="blk${!x.flat && i === x.best ? ' best' : ' mute'}">${tmPc(v)}</td>`).join('')}</tr>`).join('');
+  filterTiming();
   $('tmMine').querySelectorAll('[data-tm]').forEach((a) => { a.onclick = (e) => { e.preventDefault(); watch(+a.dataset.tm, mine.find((x) => x.id === +a.dataset.tm).name); }; });
 
   // the full tables: best and worst quarter of each row coloured

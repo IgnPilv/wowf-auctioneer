@@ -4,6 +4,7 @@
 // Settings and data of a profile: profiles/<id>/. Which character belongs to which profile: profiles/profiles.json.
 const http = require('http'), net = require('net'), os = require('os'), zlib = require('zlib'), fs = require('fs'), path = require('path');
 const { spawn } = require('child_process');
+const worklist = require('./worklist.js');
 const DIR = path.join(__dirname, 'profiles'), FILE = path.join(DIR, 'profiles.json'), CFG = path.join(__dirname, 'config.json');
 const PROFILES = {
   pve: { name: 'PvE Horde', color: '#2f6fb3' },
@@ -71,11 +72,11 @@ let routing = Promise.resolve();
 const routeLog = (text) => (routing = routing.catch(() => {}).then(() => routeNow(text))); // one log at a time
 async function routeNow(text) {
   const m = /^WFA1;(\d{9,11});(.*);END(\d+)$/.exec(String(text || '').replace(/[\r\n]+/g, '').trim());
-  if (!m) return { error: 'That is not a complete log from the addon. Press Copy log in game and copy it again.' };
+  if (!m) return { error: 'That is not a complete log from the addon. Press Export in game and copy it again.' };
   const by = new Map(), lines = m[2].split(';');
   if (lines.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
   for (const l of lines) {
-    const p = l.split(':'), who = p[0] === 'I' || p[0] === 'P' ? p[1] : p[3]; // I and P: what a character has, and has sold
+    const p = l.split(':'), who = /^[IPAG]$/.test(p[0]) ? p[1] : p[3]; // I, P, A and G: what a character has, has sold, has on auction, and its gold
     if (!who) return { error: 'The log is damaged. Copy it again from the addon.' };
     if (!by.has(who)) by.set(who, []);
     by.get(who).push(l);
@@ -83,7 +84,7 @@ async function routeNow(text) {
   const needs = [...by.keys()].filter((c) => !Object.hasOwn(meta.chars, c));
   if (needs.length) return { needs };
   for (const c of by.keys()) if (OFF[meta.chars[c]]) return { error: offMsg(c) };
-  const parts = {}, seqs = lines.filter((l) => !/^[IP]:/.test(l)).map((l) => +l.split(':')[0]);
+  const parts = {}, seqs = lines.filter((l) => !/^[IPAG]:/.test(l)).map((l) => +l.split(':')[0]);
   for (const [who, l] of by) { const x = (parts[meta.chars[who]] ||= { who: [], lines: [] }); x.who.push(who); x.lines.push(...l); }
   for (const id of Object.keys(parts)) await call(id, '/api/version'); // all of them answer, or nothing is added
   const results = {};
@@ -116,7 +117,7 @@ async function totals() {
       if (t.status === 'sold') { f.done += net; f.nSold++; }
       else if (t.status === 'expired' || t.status === 'cancelled') { f.done -= t.deposit || 0; f.nFail++; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
       else if (t.pending) f.coming += net; // sold, gold on its way
-      else if (t.status === 'listed') { f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
+      else if (t.status === 'listed') { if ((t.listed_at || t.created) + (t.hours || 24) * 3600e3 >= Date.now()) f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
       else f.stock += (t.buy_price || 0) * q;
     }
     return f;
@@ -173,9 +174,15 @@ async function handle(req, res) {
   if (no) return send(res, 403, { error: no });
   const u = new URL(req.url, 'http://x');
   try {
-    if (u.pathname === '/') { const p = u.searchParams.get('profile'); return send(res, 200, page(p === 'all' || Object.hasOwn(PROFILES, p) ? p : FIRST), 'text/html'); }
+    if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/desk')) return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk.html'), 'utf8').replace("'pve',api=", () => `'${FIRST}',api=`), 'text/html'); // the workstation
+    if (u.pathname === '/old') { const p = u.searchParams.get('profile'); return send(res, 200, page(p === 'all' || Object.hasOwn(PROFILES, p) ? p : FIRST).replaceAll('/?profile=', '/old?profile='), 'text/html'); }
+    if (req.method === 'GET' && u.pathname === '/desk-more.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-more.js'), 'utf8'), 'text/javascript');
     if (u.pathname === '/profiles/activity') return send(res, 200, await allActivity());
     if (u.pathname === '/profiles/totals') return send(res, 200, await totals());
+    if (req.method === 'GET' && /^\/profiles\/worklist(\.lua)?$/.test(u.pathname)) { // what to do in game, for the addon: worklist.js
+      const list = await worklist.make(IDS, PROFILES, meta.chars, call);
+      return u.pathname.endsWith('.lua') ? send(res, 200, worklist.lua(list), 'text/plain') : send(res, 200, list);
+    }
     if (req.method === 'POST' && u.pathname === '/profiles/ahlog') return send(res, 200, await routeLog((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/live') return send(res, 200, await routeScan((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/assign') { // { character: profile, or null to forget it }

@@ -8,6 +8,7 @@ your data stays on your computer.
 **[Install it](#install-it)** ·
 **[Blizzard developer account](#blizzard-developer-account)** ·
 **[In-game addon](#in-game-addon)** ·
+**[How data gets in](#how-data-gets-from-the-game-to-the-page)** ·
 **[Keep it running](#keep-it-running)** ·
 **[Phone and other devices](#use-it-from-your-phone-or-another-computer)** ·
 **[Updating](#updating)** ·
@@ -18,79 +19,67 @@ your data stays on your computer.
 The trades and the character in these pictures are made up. The prices are real:
 [Data by Umbral Market](https://umbralmarket.com/forever).
 
-### One page for all your characters
+### Everything on one screen
 
-Each profile has its own realm type, faction, watchlist and trades. Switch between them at the top, or see them all
-side by side.
+![The main page: items with their signals, a price chart, the order book and a trade calculator](docs/screenshots/workstation.png)
 
-![All profiles side by side, with the profit of each](docs/screenshots/profiles.png)
+The list on the left shows your items with a signal for each:
 
-### See what to buy and where to sell it
+| Signal | Meaning |
+|---|---|
+| **Collect** | An auction ran out. Collect the mail. |
+| **Reprice** | You were undercut, and relisting still pays. |
+| **List** | It is in your bags and can go on sale. |
+| **Buy** | It leaves enough profit after the auction house cut, and it has been selling lately. |
+| **Stop** | Buy no more of it for now. |
+| **Hold** | Nothing to do. |
 
-Lists what is cheap right now: items that sell for more on the other auction house, single listings far below the usual
-price, and prices that have dropped for now. Sell on your own faction's auction house, on neutral, or on whichever pays
-more for each item.
+Pick an item to see its price chart, order book, your own auctions and a calculator for a trade. Signals are advice worked
+out from past prices, not a promise: check the price in game before you buy.
 
-![What to buy and resell, with the profit after the cut](docs/screenshots/what-to-buy.png)
+The circles at the top left show how old the prices of each auction house are: green under 15 minutes, amber up to 75,
+red after that. Click them for details.
 
-### Watch items on two auction houses
+### Best hours to buy and sell
 
-See the lowest price on both houses, the profit after the auction house cut, sales per day and whether you have been
-undercut. Open an item for its price history, order book and your own position.
+**Best hours** shows for each item when it is usually cheapest and dearest, and is worked out again after every hourly
+scan. It needs at least four full days of prices, and it tells you when no hour stands out.
 
-Prices marked "live" were read in game a moment ago with the [addon](#get-live-prices).
-
-A "Reverse" label marks items that earn more the other way round: bought on the house you usually sell on.
-"Profit so far" shows what your own sales of each item have made. Click a column heading to sort by it, again to reverse,
-and a third time to return to the order you dragged the items into.
-
-Open an item to put it in a group: Winner, Fast seller, Slow earner, Stop buying or Experimental. The tag shows under its name.
-
-![Watched items, with one item opened to show its price chart and order book](docs/screenshots/watched-items.png)
+![Best hours for each item, with charts by hour](docs/screenshots/best-hours.png)
 
 ### Search the whole auction house
 
-The scanner compares every item on both houses and ranks the ones that stay profitable, not only the ones that look
-good right now. It also covers Barrens Merchant's Favor crates, Craftsman's Writs, tailoring crafts, and items cheap
-enough to buy out and relist.
+**Market** compares every item on both houses and ranks the ones that stay profitable, not only the ones that look good
+right now. It takes off the deposits you would lose on failed auctions, and marks down items that never sell.
+**Buy out and relist** finds items cheap enough to buy up completely.
 
-The flip index also takes off the deposits you would lose on failed auctions, and marks down items that are listed
-again and again but never sell. Hover over a score to see its parts.
+![The market list, ranked by how reliably items can be flipped](docs/screenshots/market.png)
 
-![The scanner, with items ranked by how reliably they can be flipped](docs/screenshots/scanner.png)
+### Follow your gold
 
-### Know when to buy and sell
+See what your trading gold has grown to, how much is free to invest, what is on sale and what is still on its way. Click a
+figure at the top for the details, day by day. Note gold you put in or take out, so it never looks like profit or loss.
 
-Finds the cheapest and dearest weekdays and hours, for the whole market and for each item you watch.
+![Your gold: what it is worth, where it is and each day's result](docs/screenshots/gold.png)
 
-![Best time to buy and sell, with charts by hour and weekday](docs/screenshots/timing.png)
+Under **More** you also find what is in your bags, profit by item, and downloads of your trades and gold for a spreadsheet.
 
-### Track your trades
+![Profit by item](docs/screenshots/profit.png)
 
-Shows what you have earned, what is still on sale, the deposits you could lose, and which auctions are worth
-relisting. Type trades in by hand, or let the [addon](#in-game-addon) write them down for you.
+### One page for all your characters
 
-Sold something, but the gold is still on its way? With the addon, "Profit on its way" shows how much and when it arrives.
-It is added to "Profit so far" once you collect the mail. These items no longer count as listed or owned, so you can see
-when to buy more.
+Each profile has its own realm type, faction, watchlist and trades. Switch between them at the top, or choose
+**All profiles** to see them side by side.
 
-"Portfolio" shows what your trading gold has grown to: what your unsold items cost, how much gold is free to invest, and
-your profit, listings and sales for each day. Add the gold you started with, and note gold you put in or take out, so it
-never looks like profit or loss.
+![All profiles side by side, with the profit of each](docs/screenshots/profiles.png)
 
-![Portfolio: what the gold has grown to, where it is, and each day's profit](docs/screenshots/portfolio.png)
+### On your phone
 
-"Recent activity" lists the last 14 days, with a search by item, character or auction house that adds up what it finds.
+The same page fits a phone screen. See [how to open it there](#use-it-from-your-phone-or-another-computer).
 
-![Trade totals and the list of things that need attention](docs/screenshots/trades.png)
+<img src="docs/screenshots/phone.png" alt="The page on a phone" width="260">
 
-### See what your unsold items are worth
-
-With the addon, the page also shows what is in your bags, bank and mailbox, what you paid, and which auction house
-would pay you more. Keeping something for yourself? Press **Remove**: it leaves the inventory and its cost is not counted.
-You can put it back.
-
-![Inventory with its value and profit](docs/screenshots/inventory.png)
+The earlier version of the page is still there under **Old page**, at `/old`. Tailoring crafts are only shown there.
 
 ## Install it
 
@@ -146,7 +135,7 @@ sale in game. If it differs, stop the app and change `cuts` in `profiles/<name>/
 
 ### 4. Add items to watch
 
-Each profile starts with one example item. Type a name in **Check any item** and pick a result to look it up and watch it.
+Each profile starts with one example item. Type a name in **Find any item**, pick a result and press **Watch**.
 
 Next, set up the [Blizzard developer account](#blizzard-developer-account) and the [addon](#in-game-addon).
 
@@ -163,10 +152,10 @@ ID and secret. Getting one is free. Everyone who runs the app needs their own.
 | | Without | With |
 |---|---|---|
 | Lowest prices, price history, best times | Yes | Yes |
-| Scanner, crate and writ lists, tailoring | Yes, with region-wide sales only | Yes, with sales for each auction house |
+| Market list and tailoring | Yes, with region-wide sales only | Yes, with sales for each auction house |
 | Trade log and addon | Yes | Yes |
 | Vendor prices and deposits for your trades | Yes | Yes |
-| Vendor price and deposit columns in the scanner | Mostly empty | Yes |
+| Vendor price and deposit columns in the market list | Mostly empty | Yes |
 | Sales per day for each auction house | **No** | Yes |
 | Full order book and its history | **No** | Yes |
 | Buy out and relist | **No** | Yes |
@@ -187,8 +176,8 @@ You can start without it and add it later.
    - **Intended Use:** for example "Personal tool that reads auction house data".
 4. Save it, then copy the **Client ID** and the **Client Secret**. Keep the secret somewhere safe, as it may not be
    shown again.
-5. On the app's page open **Blizzard feed: full order book**, paste both and press **Save and test**. Every step
-   should say "ok". If the sign-in fails, wait 15 minutes: a new client can take that long to work.
+5. On the app's page open **More**, then **Settings**. Under **Blizzard price data** paste both and press
+   **Save and test**. It should say "all fine". If the sign-in fails, wait 15 minutes: a new client can take that long to work.
 
 Blizzard changes its website now and then, so names there may differ slightly.
 
@@ -200,10 +189,22 @@ Sales per day need two scans about an hour apart before the first numbers appear
 
 ## In-game addon
 
-"WoWF Auction Log" writes down what you buy, list, cancel, sell and collect on every character, and counts the items
-you hold that can be traded. At the auction house it can also look up the current prices of the items you watch. It does
-not buy, post or handle mail for you, and it sends nothing anywhere: you copy its text and paste it into the page
-yourself.
+"WoWF Auction Log" writes down what you buy, list, cancel, sell and collect on every character, and counts the items you
+hold that can be traded and your gold. At the auction house it can also look up the current prices of the items you watch.
+It does not buy, post or handle mail for you.
+
+### How data gets from the game to the page
+
+**The addon and the page do not communicate with each other. It works by copy and paste only.**
+
+- The addon sends nothing anywhere, and it cannot read the page. No addon can reach the internet.
+- The page does not read your game, its files or your screen.
+- What happened in the game reaches the page only when you copy the addon's text and paste it into the page. If you do not
+  paste, the page does not know about your new trades.
+- The other way round is the same: the addon knows which items you watch only after you paste that list into it.
+
+The only thing that comes in by itself is the market price data. The page fetches it from the internet about once an hour,
+and that has nothing to do with the addon or your game.
 
 ### Install the addon
 
@@ -212,49 +213,68 @@ yourself.
    does not have to be the one that runs the app.
 2. Restart the game. Check that **WoWF Auction Log** is ticked under **AddOns** on the character screen.
 
-### Log your trades
+### Export and paste
 
 1. Trade as usual. Purchases, listings and cancellations are logged when you make them. A sale or an expired auction is
    logged when you **collect its mail**.
-2. Open the mailbox or auction house and press **Copy log** beside it, or type `/wfc` anywhere.
+2. Open the auction house or mailbox and press **Export** beside it, or type `/wfc` anywhere.
 3. Press **Ctrl+C** in the window that opens.
-4. On the app's page click an empty spot and press **Ctrl+V**. The page shows what it added.
+4. On the app's page press **Ctrl+V**, or press **Paste log** first. The page shows what it added.
+
+One paste carries everything: new trades, what your characters hold, their auctions, their gold and prices. At the mailbox
+there is no price scan.
 
 The first time a character turns up, the page asks which profile it belongs to. After that its trades go to that profile
 by themselves, whichever one you have open. Change it under **All profiles**. The log does not name the realm, so two
 characters with the same name end up in one profile.
 
-Copy the log at the auction house to also see what has sold but not been paid out yet. The game only shows this for the
-auction house you are at.
+Export at the auction house to also see what has sold but not been paid out yet, and to have the page compare its list of
+auctions with the game's. The game only shows this for the auction house you are at.
 
-To have your bank counted, open it once in game. Pasting the same log twice is safe, and the latest paste can be undone.
+To have your bank counted, open it once in game. Pasting the same text twice is safe, and the latest paste can be undone.
+To choose whose gold counts as trading gold, open **More**, then **Your gold**.
 
 ### Get live prices
 
-The page gets new prices about once an hour. **Scan prices** reads them in game right now, for the items you watch and
-those you have on auction.
+The page gets new prices about once an hour. **Export** at the auction house first reads them in game right now, for the
+items you watch and those you have on auction.
 
-1. Once: on the page press **Copy watched list**. In game open the auction house, press **Scan prices** under **Copy log**
-   and paste the list with **Ctrl+V**. The addon remembers it.
-2. After that, press **Scan prices** whenever you want fresh prices. Keep the auction house open and do not search until
-   it is done. It scans the auction house you are at, so go to the other one for its prices.
-3. Press **Ctrl+C**, then **Ctrl+V** on the page. The new prices are marked "live" and are used until the next hourly
-   scan of that auction house.
+1. Once: on the page open **More** and press **Copy watched list**. In game press **Export** at the auction house, then
+   **Paste new watched list**, and press **Ctrl+V**. The addon remembers it. Do this again when you watch new items.
+2. After that, just press **Export**. Keep the auction house open and do not search until it is done. It scans the
+   auction house you are at, so go to the other one for its prices.
+3. The pasted prices are used until the next hourly scan of that auction house.
 
-When you watch new items, copy the list again and press **Paste new watched list** in the window that shows the prices,
-or type `/wfc list`.
+### Work list in game
+
+**You can ignore this part.** The addon has a **Work list** panel that can show the page's signals in game, and an
+**Export to file** button that saves the export in the addon's saved file when you reload the game. Neither does anything
+by itself:
+
+- The panel stays empty ("no link") because nothing carries the list from the page to the addon. That would take a
+  separate program on your computer, **which is not included here**. It would have to write the list from
+  `http://localhost:8787/profiles/worklist.lua` into the addon's `Inbox.lua`. The game reads that file at login and on
+  `/reload`.
+- The saved file also just stays on your computer unless such a program reads it.
+- Blizzard's rules are unclear about programs that read the game's saved files. If you write or use one, that is at your
+  own risk.
+
+Export with copy and paste works fully without any of this. Clicking a row in the panel only searches for the item.
 
 ### Commands
 
 | Command | What it does |
 |---|---|
-| `/wfc` | Opens the log to copy |
-| `/wfc all` | Copies everything recorded, not only what is new |
-| `/wfc scan` | Scans prices, like the button |
+| `/wfc` | Export: everything new in one text. Scans prices first at the auction house |
+| `/wfc all` | The same with everything recorded, not only what is new |
+| `/wfc log` | Only the log, without a price scan |
+| `/wfc scan` | Only the prices |
 | `/wfc list` | Opens the box for the watched list |
+| `/wfc work` | Opens the work list |
+| `/wfc export` | Reloads the game at once, which saves the export to the file |
 | `/wfc info` | Shows how much is recorded and the last error, if any |
 
-The addon starts recording when you install it. Add older trades by hand under **My trades**.
+The addon starts recording when you install it. Add older trades by hand with **Add trade**.
 
 ## Keep it running
 
@@ -315,8 +335,8 @@ Stop the app, then:
 - **Without Git:** download the ZIP again and copy its files over the old ones.
 
 Start the app again and reload the page. Your `config.json` and `profiles` are not touched. If the addon changed, copy its
-folder into AddOns again; the game keeps your log. Always update the app first: an older page cannot read the log of a
-newer addon.
+folder into AddOns again; the game keeps your log. Always update the app first: an older page cannot read the export of a
+newer addon. If you filled `Inbox.lua` yourself, keep your own copy of that file.
 
 **Coming from the first version, without profiles?** Make a backup, then start the app with `node gateway.js` instead of
 `node server.js`, also in your scheduled task or service. It moves your settings and trades into the profile they fit.
@@ -352,15 +372,19 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | "cannot be read" when starting | There is a typing mistake in that file, often a missing comma or quote. |
 | The page says a profile is still starting | Wait a moment. If it stays, look for an error in the terminal. |
 | The addon is not listed in game | The path must end in `AddOns/WoWFItemChecker/WoWFItemChecker.toc`, without an extra folder in between. |
-| Scan prices finds only some items | Another search stopped it, or the auction house was busy. Press it again. |
-| A sale is missing after pasting | Collect its mail in game, then copy and paste again. |
+| Export finds prices for only some items | Another search stopped it, or the auction house was busy. Press it again. |
+| New trades do not show on the page | Nothing arrives by itself. Press **Export** in game, copy, and paste it into the page. |
+| A sale is missing after pasting | Collect its mail in game, then export and paste again. |
+| The addon says "Work list (no link)" | That is normal. See [Work list in game](#work-list-in-game). |
 
 ## Files
 
 | File | What it is |
 |---|---|
 | `gateway.js`, `client.js`, `all.html` | What you start: the page with all profiles |
-| `server.js`, `index.html` | One profile |
+| `server.js`, `desk.html`, `desk-more.js`, `hours.js` | One profile: the main page and its best hours |
+| `index.html` | The old page, at `/old` |
+| `worklist.js` | The list for the addon's [work list](#work-list-in-game) |
 | `lists.json`, `make-lists.js`, `writ-turnins.json` | The item lists and the script that builds them |
 | `addon/WoWFItemChecker` | The in-game addon, "WoWF Auction Log" |
 | `docs` | The pictures on this page |
