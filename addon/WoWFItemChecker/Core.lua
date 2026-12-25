@@ -364,9 +364,13 @@ local function myGold()
   ns.db.gold[who] = ns.db.gold[who] or {}
   return ns.db.gold[who], who
 end
+-- While the character logs out, also on /reload, the game reports 0 gold. That is no reading, and neither is a 0 in the
+-- first seconds after entering the world.
+local leaving, entered = false, 0
 local function saveGold()
+  if leaving then return end
   local g, now = myGold(), GetMoney()
-  if g and not secret(now) and type(now) == 'number' then g.amount = now end
+  if g and not secret(now) and type(now) == 'number' and (now > 0 or GetTime() - entered > 3) then g.amount = now end
 end
 local function onSendMail(to)
   local amount = GetSendMailMoney and GetSendMailMoney()
@@ -402,13 +406,14 @@ local function saveMailGold()
   end
 end
 -- G:<character>:<read at>:<gold in hand>:<own gold on its way or in the mailbox>   All in copper.
+-- No gold at all is written as 00: the page takes a single 0 for the false reading that versions 1.8 to 1.11 made at logout.
 local function goldLines(out)
   if posts[1] or takes[1] then return end -- gold moved a moment ago, and what for is not in the log yet
   saveGold()
   for who, g in pairs(ns.db.gold) do
     local mail = g.mail or 0
     for _, x in ipairs(ns.db.sent) do if x.to == short(who) then mail = mail + x.amount end end
-    if g.amount then out[#out + 1] = table.concat({ 'G', (clean(who):gsub(':', ' ')), num(GetServerTime()), num(g.amount), num(mail) }, ':') end
+    if g.amount then out[#out + 1] = table.concat({ 'G', (clean(who):gsub(':', ' ')), num(GetServerTime()), g.amount == 0 and '00' or num(g.amount), num(mail) }, ':') end
   end
 end
 
@@ -486,7 +491,7 @@ function ns.LogText(everything, since)
     if tonumber(t) >= from or not since and tonumber(seq) > (db.copiedSeq or 0) then out[#out + 1] = line end
   end
   local events = #out
-  if stale.bags then pcall(refreshStock) end
+  if stale.bags and not leaving then pcall(refreshStock) end
   stockLines(out)
   soldLines(out)
   upLines(out)
@@ -714,6 +719,10 @@ function on.ADDON_LOADED(name)
   db.stock, db.sold = db.stock or {}, db.sold or {}
   db.gold, db.sent = db.gold or {}, db.sent or {}
   db.scans = db.scans or {}
+  if not db.goldFixed then -- a 0 from before 1.12 may be the false reading at logout: unknown until that character logs in
+    for _, g in pairs(db.gold) do if g.amount == 0 then g.amount = nil end end
+    db.goldFixed = true
+  end
   ns.db = db
   -- a new session name each time, so ids stay unique even if a crash lost the last events
   session, counter = base36(GetServerTime()) .. base36(math.random(0, 1295)), 0
@@ -732,7 +741,8 @@ function on.ADDON_LOADED(name)
   hook(nil, 'TakeInboxItem', function(i, a) onTake('item', i, a) end)
   hook(nil, 'AutoLootMailItem', function(i) onTake('all', i) end)
 end
-function on.PLAYER_ENTERING_WORLD() money = GetMoney(); saveGold(); stale.bags = true end
+function on.PLAYER_LEAVING_WORLD() leaving = true end
+function on.PLAYER_ENTERING_WORLD() leaving, entered = false, GetTime(); money = GetMoney(); saveGold(); stale.bags = true end
 function on.BAG_UPDATE_DELAYED() stale.bags, stale.bank = true, bankOpen end
 function on.BANKFRAME_OPENED() bankOpen, stale.bank = true, true end
 function on.PLAYERBANKSLOTS_CHANGED() stale.bank = true end
@@ -768,6 +778,7 @@ function on.MAIL_CLOSED()
   stale.mail = nil -- the mailbox can no longer be read
 end
 function on.PLAYER_LOGOUT()
+  leaving = true
   while posts[1] do finishPost(1) end
   settle(true)
   ns.SaveOut()
@@ -799,7 +810,8 @@ f:SetScript('OnUpdate', function(_, dt)
     if now - closing > 2 then closing = nil; settle(true) end
   elseif #takes > 0 then settle(false) end
   stockWait = stockWait + 1
-  if stockWait >= 2 and next(stale) then -- at most once a second
+  saveGold()
+  if stockWait >= 2 and next(stale) and not leaving then -- at most once a second
     stockWait = 0
     local ok, err = pcall(refreshStock)
     if not ok then wipe(stale); ns.lastError = tostring(err) end

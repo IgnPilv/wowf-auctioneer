@@ -158,12 +158,13 @@ function ns.ScanChanged()
 end
 
 ---------------------------------------------------------------- work list from the page
--- Shown only: nothing here buys, posts or cancels. The list is made by the WoWF Auctioneer page and arrives in Inbox.lua,
--- which a program outside the game has to write: the addon cannot fetch anything. The game reads that file at login
--- and on /reload. Without such a data link there is no list, and the panel says so.
-local work
-local LINK = 'This list is not made in game. It comes from the WoWF Auctioneer page through a data link on this computer (a program outside the game) and changes only on /reload. No link, no list. Clicking a row only searches the auction house for it.'
-local NO_LIST = '|cffff6666No list received.|r This panel needs a data link between this computer and the WoWF Auctioneer page: a program outside the game that fetches the list from the page and writes it to Inbox.lua in this addon\'s folder. The addon itself connects to nothing. The log, the price scan and Export to file work without it.'
+-- Shown only: nothing here buys, posts or cancels. The list is made by the WoWF Auctioneer page. It gets here by hand:
+-- Copy work list on the page, then Ctrl+V in the box at the bottom of the panel (kept in the saved variables). A data
+-- link, a program outside the game that writes the list to Inbox.lua, can deliver it instead on every /reload; that is
+-- optional, and the addon cannot fetch anything itself. The newer of the two is shown.
+local work, workButtons = nil, {}
+local HOW = 'This list is not made in game. It comes from the WoWF Auctioneer page: there press More, Copy work list, then press Ctrl+V in the box below. A data link on this computer can deliver it on /reload instead; that is optional. Clicking a row only searches the auction house for it.'
+local NO_LIST = '|cffff6666No list yet.|r On the WoWF Auctioneer page press More, then Copy work list. Then click the box below and press Ctrl+V.'
 local COLORS = { Buy = '4da3ff', Reprice = 'ffb84d', List = '59d98c', Collect = '59d98c', Stop = 'ff6666' }
 local STALE = 3600 -- seconds after which the list is called old
 local W, H, FONT = 780, 720, 16 -- the panel's size, and the size of the letters in its rows
@@ -188,20 +189,60 @@ local function ago(t)
 end
 local function length(r) return type(r.hours) == 'number' and (', %dh'):format(r.hours) or '' end
 
+-- The list delivered through Inbox.lua or the pasted one, whichever was made later.
+local function workBox()
+  local function good(x) return type(x) == 'table' and type(x.lists) == 'table' and type(x.made) == 'number' and x end
+  local link, pasted = good(WoWFItemCheckerInbox), good(ns.db and ns.db.work)
+  if pasted and (not link or pasted.made > link.made) then return pasted, 'paste' end
+  if link then return link, 'link' end
+end
 -- The lists of this character's profile, or all of them if the page does not know the character.
 function ns.WorkLists()
-  local box = WoWFItemCheckerInbox
-  if type(box) ~= 'table' or type(box.lists) ~= 'table' or type(box.made) ~= 'number' then return end
+  local box, source = workBox()
+  if not box then return end
   local me, mine = UnitName('player'), {}
   for _, l in ipairs(box.lists) do
     for _, c in ipairs(type(l.chars) == 'table' and l.chars or {}) do if c == me then mine[#mine + 1] = l break end end
   end
-  return #mine > 0 and mine or box.lists, box.made
+  return #mine > 0 and mine or box.lists, box.made, source
 end
 function ns.WorkCount()
   local n = 0
   for _, l in ipairs(ns.WorkLists() or {}) do n = n + #(type(l.rows) == 'table' and l.rows or {}) end
   return n
+end
+
+local function workLabel() return ns.WorkLists() and ('Work list (%d)'):format(ns.WorkCount()) or 'Work list (empty)' end
+
+-- The list as text, pasted from the page:
+-- WFW1;<made>;L~<profile>~<buy house>~<sell house>~<characters>~<house=time of its prices,...>;<row>;...;END<count>
+-- row: <action>~<id>~<number>~<buy house>~<lowest there>~<buy up to>~<sell house>~<yours>~<lowest>~<list at>~<profit each>~<cost>~<hours>~<name>~<note>
+local function split(s, sep)
+  local out = {}
+  for part in (s .. sep):gmatch('(.-)' .. sep) do out[#out + 1] = part end
+  return out
+end
+local function word(s) return s ~= '' and s or nil end
+function ns.SetWork(text)
+  local made, body, count = (text or ''):gsub('[\r\n]', ''):match('^%s*WFW1;(%d+);(.*);END(%d+)%s*$')
+  if not made then return nil, 'That is not a work list. On the page press More, then Copy work list.' end
+  local entries, lists, rows = split(body, ';'), {}, 0
+  if #entries ~= tonumber(count) then return nil, 'The list is cut short. Copy it again on the page.' end
+  for _, e in ipairs(entries) do
+    local f = split(e, '~')
+    if f[1] == 'L' then
+      local at = {}
+      for h, t in (f[6] or ''):gmatch('(%a+)=(%d+)') do at[h] = tonumber(t) end
+      lists[#lists + 1] = { profile = f[2] or '', buy = word(f[3] or ''), sell = word(f[4] or ''), chars = split(f[5] or '', ','), pricesAt = at, rows = {} }
+    elseif COLORS[f[1]] and #f >= 15 and lists[#lists] then
+      local n = tonumber
+      table.insert(lists[#lists].rows, { action = f[1], id = n(f[2]), qty = n(f[3]), buyHouse = word(f[4]), buyNow = n(f[5]), buyMax = n(f[6]), sellHouse = word(f[7]),
+        yours = n(f[8]), lowest = n(f[9]), sellAt = n(f[10]), each = n(f[11]), cost = n(f[12]), hours = n(f[13]), name = f[14], note = word(f[15]) })
+      rows = rows + 1
+    else return nil, 'The list is damaged. Copy it again on the page.' end
+  end
+  ns.db.work = { v = 1, made = tonumber(made), lists = lists }
+  return rows
 end
 
 local function describe(r)
@@ -219,7 +260,7 @@ local function describe(r)
     lines[2] = ('List on %s at %s%s, about %s profit each'):format(house(r.sellHouse), coin(r.sellAt), length(r), coin(r.each))
   elseif a == 'Collect' then
     lines[1] = ('%d ran out on %s'):format(r.qty or 1, house(r.sellHouse))
-    lines[2] = 'Collect the mail, then Export to file: the page prices the relist from that.'
+    lines[2] = 'Collect the mail, then Export again: the page prices the relist from that.'
   else
     lines[1] = ('%d on %s%s'):format(r.qty or 1, house(r.sellHouse), r.yours and (' at ' .. coin(r.yours)) or '')
     lines[2] = r.note or 'Buy no more.'
@@ -251,7 +292,7 @@ end
 
 local function fillWork()
   for _, row in ipairs(work.rows) do row:Hide() end
-  local lists, made = ns.WorkLists()
+  local lists, made, source = ns.WorkLists()
   if not lists then
     work.status:SetText(NO_LIST)
     work.content:SetHeight(10)
@@ -260,8 +301,10 @@ local function fillWork()
   local times = {}
   for h, t in pairs(type(lists[1].pricesAt) == 'table' and lists[1].pricesAt or {}) do times[#times + 1] = ('%s %s'):format(tostring(h), date('%H:%M', t)) end
   table.sort(times)
-  local status = ('Received from the page %s. Prices: %s.'):format(ago(made), #times > 0 and table.concat(times, ', ') or 'time unknown')
-  if GetServerTime() - made > STALE then status = '|cffff6666' .. status .. ' This is old: the data link may not be running, and prices move. Check it, then /reload.|r' end
+  local status = ('%s %s. Prices: %s.'):format(source == 'paste' and 'Pasted from the page' or 'Delivered by the data link', ago(made), #times > 0 and table.concat(times, ', ') or 'time unknown')
+  if GetServerTime() - made > STALE then
+    status = '|cffff6666' .. status .. (source == 'paste' and ' This is old, and prices move. Copy it from the page again.|r' or ' This is old, and prices move. Copy it from the page, or check the data link and /reload.|r')
+  end
   work.status:SetText(status)
   local y, n = 0, 0
   local function add(text, item)
@@ -307,18 +350,44 @@ function ns.OpenWork()
     work.link:SetPoint('TOPLEFT', 16, -34)
     work.link:SetWidth(W - 32)
     work.link:SetJustifyH('LEFT')
-    work.link:SetText(LINK)
+    work.link:SetText(HOW)
     work.status = sized(work:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight'), FONT - 1)
     work.status:SetPoint('TOPLEFT', work.link, 'BOTTOMLEFT', 0, -10)
     work.status:SetWidth(W - 32)
     work.status:SetJustifyH('LEFT')
     local scroll = CreateFrame('ScrollFrame', nil, work, 'UIPanelScrollFrameTemplate')
     scroll:SetPoint('TOPLEFT', work.status, 'BOTTOMLEFT', 0, -10)
-    scroll:SetPoint('BOTTOMRIGHT', -36, 14)
+    scroll:SetPoint('BOTTOMRIGHT', -36, 74)
     work.content = CreateFrame('Frame', nil, scroll)
     work.content:SetSize(W - 64, 10)
     scroll:SetScrollChild(work.content)
     work.rows = {}
+    work.message = sized(work:CreateFontString(nil, 'OVERLAY', 'GameFontHighlight'), FONT - 2)
+    work.message:SetPoint('BOTTOMLEFT', 18, 46)
+    work.message:SetWidth(W - 36)
+    work.message:SetJustifyH('LEFT')
+    local box = CreateFrame('EditBox', nil, work, 'InputBoxTemplate')
+    box:SetSize(W - 52, 24)
+    box:SetPoint('BOTTOMLEFT', 24, 16)
+    box:SetAutoFocus(false)
+    box:SetMaxLetters(0)
+    if box.SetMaxBytes then box:SetMaxBytes(0) end
+    box:SetScript('OnEscapePressed', function() box:ClearFocus() end)
+    box:SetScript('OnTextChanged', function(_, byPlayer)
+      if not byPlayer then return end
+      local text = box:GetText() or ''
+      if text == '' then return work.message:SetText(work.hint) end
+      if not text:match('END%d+%s*$') then return end -- still arriving
+      local n, err = ns.SetWork(text)
+      box:SetText('')
+      if not n then return work.message:SetText('|cffff6666' .. err .. '|r') end
+      box:ClearFocus()
+      work.message:SetText(('Pasted: %d rows.'):format(n))
+      fillWork()
+      for _, b in pairs(workButtons) do b:SetText(workLabel()) end
+    end)
+    work.hint = 'Paste here: click the box, then Ctrl+V (after Copy work list on the page).'
+    work.message:SetText(work.hint)
   end
   fillWork()
   work:Show()
@@ -350,8 +419,9 @@ function ns.ShowButton(parent)
     local w = CreateFrame('Button', nil, parent, 'UIPanelButtonTemplate')
     w:SetSize(140, 22)
     w:SetPoint('TOPLEFT', s, 'BOTTOMLEFT', 0, -4)
-    w:SetText(ns.WorkLists() and ('Work list (%d)'):format(ns.WorkCount()) or 'Work list (no link)')
+    w:SetText(workLabel())
     w:SetScript('OnClick', function() ns.OpenWork() end)
+    workButtons[parent] = w
   end
   ns.LogChanged()
 end

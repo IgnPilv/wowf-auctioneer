@@ -1,2 +1,2 @@
--- The work list (/wfc work) would arrive in this file. It is empty: the program that could fill it is not part of this project.
--- The addon cannot fetch anything itself. Everything else works without this file being filled; see README.md, "Work list in game".
+-- Empty on purpose. The work list (/wfc work) is pasted from the page; see README.md, "Work list in game".
+-- A separate program could deliver it in this file instead. That program is not part of this project and not needed.

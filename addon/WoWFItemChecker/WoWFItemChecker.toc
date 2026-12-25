@@ -1,7 +1,7 @@
 ## Interface: 16001, 16002
 ## Title: WoWF Auction Log
-## Notes: Logs your auction house trades on every character and scans prices, to paste into the WoWF Auctioneer page. Type /wfc. The work list (/wfc work) is filled only through a data link between this computer and the page, outside the game.
-## Version: 1.10
+## Notes: Logs your auction house trades on every character and scans prices, to paste into the WoWF Auctioneer page. Type /wfc. The work list (/wfc work) is pasted from the page; a data link outside the game can deliver it instead, which is optional.
+## Version: 1.12
 ## SavedVariables: WoWFItemCheckerDB
 
 Inbox.lua
