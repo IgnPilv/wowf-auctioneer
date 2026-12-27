@@ -1,2 +1,1 @@
--- Empty on purpose. The work list (/wfc work) is pasted from the page; see README.md, "Work list in game".
--- A separate program could deliver it in this file instead. That program is not part of this project and not needed.
+-- Empty on purpose. The addon gets the items you watch when you paste them: see README.md, "Scan prices in game".

@@ -1,6 +1,6 @@
 -- WoWF Auction Log: writes down every purchase, listing and cancel at the auction house, and every sale, expiry and
 -- purchase mail when it is collected, on every character of this account. It only listens to what the player does.
--- Export also looks up the current lowest price of the watched and listed items.
+-- Scan prices looks up the current lowest price of the watched and listed items.
 local ADDON, ns = ...
 local AH = C_AuctionHouse
 local HOURS = { 2, 8, 24 }
@@ -40,7 +40,6 @@ local function record(kind, ...)
   for i = 1, select('#', ...) do parts[#parts + 1] = (select(i, ...)) end
   db.log[#db.log + 1] = table.concat(parts, ':')
   while #db.log > MAX_EVENTS do table.remove(db.log, 1) end
-  if ns.LogChanged then ns.LogChanged() end
 end
 
 local function nameOf(id) return clean(id and C_Item.GetItemNameByID(id) or '') end
@@ -138,26 +137,51 @@ local function goldSpent(amount)
 end
 
 ---------------------------------------------------------------- cancelling
-local function onCancel(auctionID)
-  local c = { auction = auctionID, house = ns.logHouse, at = GetTime() }
-  local ok, cost = pcall(AH.GetCancelCost, auctionID)
-  c.cost = ok and cost or nil
+local own, gone = {}, {} -- the auctions last shown as the player's own, and the ones whose cancel is in the log
+local function rememberOwn()
   for _, a in ipairs(AH.GetOwnedAuctions() or {}) do
-    if a.auctionID == auctionID then
-      c.id, c.qty, c.price = a.itemKey and a.itemKey.itemID, a.quantity, a.buyoutAmount
+    if not secret(a.auctionID, a.quantity, a.buyoutAmount) and a.auctionID and a.itemKey then
       local _, name = linkInfo(a.itemLink)
-      c.name = name
+      own[a.auctionID] = { id = a.itemKey.itemID, qty = a.quantity, price = a.buyoutAmount, name = name }
     end
   end
+end
+local function ownAuction(auctionID)
+  rememberOwn() -- the number changes when part of a stack sells
+  local a = own[auctionID] or {}
+  return { auction = auctionID, house = ns.logHouse, at = GetTime(), id = a.id, qty = a.qty, price = a.price, name = a.name }
+end
+local function onCancel(auctionID)
+  local c = ownAuction(auctionID)
+  local ok, cost = pcall(AH.GetCancelCost, auctionID)
+  c.cost = ok and cost or nil
   cancels[#cancels + 1] = c
 end
-local function canceled(auctionID)
-  local at
-  for i, c in ipairs(cancels) do if c.auction == auctionID then at = i break end end
-  if not at and #cancels == 1 then at = 1 end
-  if not at then return end
-  local c = table.remove(cancels, at)
+local back = {} -- how many of each item the logged cancels still have to bring back by mail
+local function logCancel(c)
+  gone[c.auction] = true
+  if c.id then back[c.id] = (back[c.id] or 0) + (c.qty or 1) end
   record('C', c.house or '', num(c.auction), num(c.id), num(c.qty), num(c.price), num(c.cost), clean(c.name or nameOf(c.id)))
+end
+-- The game reports an auction as cancelled also when it sold, in full or in part. So only a cancel the player clicked is
+-- logged. One whose click was not seen is found by the page, from the item that comes back by mail.
+local function canceled(auctionID)
+  local at, c
+  local known = auctionID and auctionID ~= 0
+  if known and gone[auctionID] then return end
+  for i, x in ipairs(cancels) do if x.auction == auctionID then at = i break end end
+  if not at and not known and #cancels == 1 then at = 1 end
+  if at then c = table.remove(cancels, at) end
+  if not c then return end
+  logCancel(c)
+end
+-- Now and then the game does not confirm a cancel. Once more of an item comes back by mail than the logged cancels explain,
+-- the click that waits for its answer was a real cancel, and it is logged just before the mail.
+local function cameBack(id, count)
+  if (back[id] or 0) < count then
+    for i, c in ipairs(cancels) do if c.id == id then logCancel(table.remove(cancels, i)) break end end
+  end
+  back[id] = math.max(0, (back[id] or 0) - count)
 end
 
 ---------------------------------------------------------------- the mailbox
@@ -227,7 +251,10 @@ local function commit(at)
   end
   for _, o in ipairs(takes) do if o.item and o.item.id == it.id and o.have <= e.have then o.have = o.have + it.count end end
   if m.kind == 'W' then record('W', num(m.arrived), num(it.id), num(it.count), num(m.count), num(m.bid), clean(it.name))
-  else record(m.kind, num(m.arrived), num(it.id), num(it.count), clean(it.name)) end
+  else
+    if m.kind == 'X' then cameBack(it.id, it.count) end
+    record(m.kind, num(m.arrived), num(it.id), num(it.count), clean(it.name))
+  end
 end
 local function have(id) return C_Item.GetItemCount and C_Item.GetItemCount(id) or 0 end
 local function onTake(what, index, slot)
@@ -530,21 +557,21 @@ function ns.LogCopied(upTo) ns.db.copiedAt, ns.db.copiedSeq = GetServerTime(), u
 function ns.LogNew() return ns.db and ns.db.seq and ns.db.seq - (ns.db.copiedSeq or 0) or 0 end
 
 ---------------------------------------------------------------- current prices of the watched and listed items
--- Started by the player with the Export button, or with /wfc scan. It only searches: it never buys, bids, posts or cancels.
+-- Started by the player with the Scan prices button, or with /wfc scan. It only searches: it never buys, bids, posts or cancels.
 local BATCH = 100         -- more items than this in one request can disconnect the player
 local ANSWER_TIMEOUT = 10 -- seconds to wait for the auction house to answer
 local READY_TIMEOUT = 30  -- seconds to wait for the game to allow another request
 local scan                -- the scan in progress, or nil
 local ours                -- true while the scan itself searches, so the hooks can tell its searches from others
 
--- The watched items, copied from the page: WFL1;<id>:<name>;...;END<count>
+-- The watched items, copied from the page. WFL1;<id>:<name>;...;END<count>
 function ns.SetWatched(text)
   local body, count = (text or ''):gsub('[\r\n]', ''):match('^%s*WFL1;(.*);END(%d+)%s*$')
   if not body then return nil, 'That is not the watched list. Press "Copy watched list" on the page and try again.' end
   local list = {}
   for id, name in body:gmatch('(%d+):([^;]*)') do list[#list + 1] = { id = tonumber(id), name = name } end
   if #list == 0 or #list ~= tonumber(count) then return nil, 'The list is damaged. Copy it again.' end
-  ns.db.watched = list
+  ns.db.watched, ns.db.watchedAt = list, GetServerTime()
   return #list
 end
 -- Watched items first, then what any character still has on auction.
@@ -553,7 +580,7 @@ function ns.ScanItems()
   local function add(id, name)
     if id and not seen[id] then seen[id] = true; out[#out + 1] = { id = id, name = name } end
   end
-  for _, w in ipairs(ns.db.watched or {}) do add(w.id, w.name) end
+  for _, w in ipairs(ns.Watched()) do add(w.id, w.name) end
   local now = GetServerTime()
   for i = #ns.db.log, 1, -1 do
     local line = ns.db.log[i]
@@ -723,6 +750,12 @@ function on.ADDON_LOADED(name)
     for _, g in pairs(db.gold) do if g.amount == 0 then g.amount = nil end end
     db.goldFixed = true
   end
+  if db.work then -- the work list of versions 1.11 to 1.16: only its watched items are still used
+    local list = {}
+    for _, l in ipairs(db.work.lists or {}) do for _, w in ipairs(l.watched or {}) do list[#list + 1] = w end end
+    if #list > 0 and (db.work.made or 0) >= (db.watchedAt or 0) then db.watched, db.watchedAt = list, db.work.made end
+    db.work = nil
+  end
   ns.db = db
   -- a new session name each time, so ids stay unique even if a crash lost the last events
   session, counter = base36(GetServerTime()) .. base36(math.random(0, 1295)), 0
@@ -756,7 +789,7 @@ function on.PLAYER_MONEY()
   for _, e in ipairs(takes) do if not e.item and e.mail.money == d then gains[#gains + 1] = d return end end
 end
 function on.AUCTION_HOUSE_SHOW() ns.logHouse, ns.atAuction = detectHouse(), true; ownedAt, askOwned = 0, { now = true, till = GetTime() + 30 }; money = GetMoney(); if ns.ShowButton then ns.ShowButton(AuctionHouseFrame) end end
-function on.OWNED_AUCTIONS_UPDATED() if AH.HasFullOwnedAuctionResults() then saveSold(); ownedReady() end end
+function on.OWNED_AUCTIONS_UPDATED() rememberOwn(); if AH.HasFullOwnedAuctionResults() then saveSold(); ownedReady() end end
 function on.AUCTION_HOUSE_CLOSED() ns.atAuction = false; ownedReady(); if scan then finish('The auction house was closed.') end end
 on.AUCTION_HOUSE_BROWSE_RESULTS_UPDATED = answered
 on.AUCTION_HOUSE_BROWSE_RESULTS_ADDED = answered
@@ -805,7 +838,7 @@ f:SetScript('OnUpdate', function(_, dt)
   local now = GetTime()
   while posts[1] and (complete(posts[1]) and now - posts[1].last > 2 or now - posts[1].last > 20) do finishPost(1) end
   for i = #buys, 1, -1 do if now - buys[i].at > 60 then table.remove(buys, i) end end
-  for i = #cancels, 1, -1 do if now - cancels[i].at > 60 then table.remove(cancels, i) end end
+  for i = #cancels, 1, -1 do if now - cancels[i].at > 600 then table.remove(cancels, i) end end
   if closing then
     if now - closing > 2 then closing = nil; settle(true) end
   elseif #takes > 0 then settle(false) end
