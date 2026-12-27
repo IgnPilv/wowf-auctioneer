@@ -62,7 +62,7 @@
   .attn { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); } .attn-t { flex:1; min-width:0; } .attn .wchip { margin-left:0; min-width:84px; text-align:center; }
   .wchip.bad { color:var(--bad); border-color:var(--bad); } tr.lot td { font-size:13px; }
   .wname.tagged { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; } .wname.tagged b { grid-column:2; overflow:hidden; text-overflow:ellipsis; } .wname.tagged .ico { grid-row:1 / 3; } .wchip.rev { display:table; margin:1px 0 0 auto; font-size:11px; } .wchip.tag { grid-column:2; justify-self:start; margin-left:0; font-size:11px; }
-  .t-winner { color:var(--good) !important; border-color:var(--good) !important; } .t-fast { color:var(--buy) !important; border-color:var(--buy) !important; } .t-slow { color:var(--mute) !important; } .t-stop { color:var(--bad) !important; border-color:var(--bad) !important; } .t-experimental { color:var(--warn) !important; border-color:var(--warn) !important; }
+  .t-winner { color:var(--good) !important; border-color:var(--good) !important; } .t-fast { color:var(--buy) !important; border-color:var(--buy) !important; } .t-slow { color:var(--mute) !important; } .t-stop { color:var(--bad) !important; border-color:var(--bad) !important; } .t-experimental { color:var(--warn) !important; border-color:var(--warn) !important; } .t-guide { color:var(--mute) !important; }
   .tagpick { font-size:12px; color:var(--mute); margin-left:10px; } .tagpick button { font-size:12px; padding:1px 8px; margin:2px 0 2px 4px; } .tagpick button.on { font-weight:600; }
   .chev { transition:transform .12s; } .witem.open .chev { transform:rotate(90deg); }
   .wbody { padding:8px 0 14px; cursor:auto; }
@@ -131,7 +131,7 @@
     <label>Check any item <input id="search" type="search" placeholder="Type an item name, e.g. arcanite bar" autocomplete="off" style="width:min(460px,100%)"></label>
     <div id="results"></div>
     <label style="margin-top:10px">Paste from the game <input id="logPaste" type="text" placeholder="Trade log or price scan: Ctrl+V anywhere on this page" autocomplete="off" style="width:min(460px,100%)"></label>
-    <div class="mute" style="font-size:12px;margin-top:6px"><button id="listCopy" title="Puts the watched items on the clipboard. In game press Export at the auction house, then Paste new watched list, and paste them there.">Copy watched list</button> for the addon's Export button. The addon remembers it; copy it again when the watched items change. <span id="listMsg" role="status"></span></div>
+    <div class="mute" style="font-size:12px;margin-top:6px"><button id="listCopy" title="Puts the watched items on the clipboard. In game type /wfc list and paste them there.">Copy watched list</button> for the addon's price scan. The addon remembers it; copy it again when the watched items change. <span id="listMsg" role="status"></span></div>
     <div id="logMsg" class="mute" role="status" style="font-size:12px;margin-top:4px"></div>
     <div id="gameCheck" class="mute" style="font-size:12px;margin-top:4px"></div>
   </div>
@@ -580,6 +580,7 @@ const TAGS = {
   slow: { name: 'Slow earner', tip: 'Makes a profit, but sells slowly or for little' },
   stop: { name: 'Stop buying', tip: 'Loses gold or does not sell: sell what is left' },
   experimental: { name: 'Experimental', tip: 'Being tried out, too few sales to tell' },
+  guide: { name: 'Guide items', tip: 'Gear that leveling guides recommend for levels 40 to 60' },
 };
 async function renderWatch() {
   if (watchDrag) return;
@@ -1075,7 +1076,7 @@ async function addScan(text) {
         : !r.inUse ? `<span class="warn">Price scan saved, but it is for the ${house}, which is not the buy or sell house here.</span>`
         : `<span class="good"><b>Price scan loaded:</b> ${r.n} item${r.n === 1 ? '' : 's'} on the ${house}, from ${ago(r.t)}${r.none ? `; ${r.none} of them not listed there now` : ''}.</span> Used until that house has a newer hourly scan.`)
       + (r.noAnswer ? `<div class="warn">No answer from the game for ${r.noAnswer} item${r.noAnswer === 1 ? '' : 's'}; scan again to get ${r.noAnswer === 1 ? 'it' : 'them'}.</div>` : '')
-      + (names.length ? `<div class="warn">The addon does not know ${names.length} watched item${names.length === 1 ? '' : 's'} yet: ${esc(names.slice(0, 8).join(', '))}${names.length > 8 ? '…' : ''}. Press Copy watched list, then Paste new watched list in game.</div>` : '');
+      + (names.length ? `<div class="warn">The addon does not know ${names.length} watched item${names.length === 1 ? '' : 's'} yet: ${esc(names.slice(0, 8).join(', '))}${names.length > 8 ? '…' : ''}. Press Copy watched list, then type /wfc list in game and paste it there.</div>` : '');
     if (!r.error) await loadState();
   } catch { $('logMsg').innerHTML = '<span class="bad">The page could not reach the server. Paste it again.</span>'; }
   $('logMsg').scrollIntoView({ block: 'nearest' });
@@ -1088,14 +1089,14 @@ $('listCopy').onclick = async () => {
     const t = document.createElement('textarea'); t.value = text; t.style.cssText = 'position:fixed;opacity:0';
     document.body.append(t); t.select(); ok = document.execCommand('copy'); t.remove(); $('listCopy').focus();
   }
-  $('listMsg').innerHTML = ok ? `<b class="good">Copied ${state.watch.length} items.</b> In game press Export at the auction house, then Paste new watched list, then Ctrl+V.` : 'The browser did not allow copying.';
+  $('listMsg').innerHTML = ok ? `<b class="good">Copied ${state.watch.length} items.</b> In game type /wfc list and press Ctrl+V.` : 'The browser did not allow copying.';
 };
 const ahPost = async (body) => (await fetch('/api/ahlog', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })).json();
 document.addEventListener('paste', async (e) => {
   const text = e.clipboardData?.getData('text') || '';
   if (/^\s*WFP1;/.test(text)) { e.preventDefault(); return addScan(text); }
   if (!/^\s*WFA1;/.test(text)) {
-    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = `<span class="bad">${/^\s*WFL1;/.test(text) ? 'That is the watched list. It goes into the addon: press Export at the auction house, then Paste new watched list.' : 'That is not a trade log or a price scan from the addon. Press Export in game, then Ctrl+C.'}</span>`; }
+    if (e.target?.id === 'logPaste') { e.preventDefault(); $('logMsg').innerHTML = `<span class="bad">${/^\s*WFL1;/.test(text) ? 'That is the watched list. It goes into the addon: type /wfc list in game and paste it there.' : 'That is not a trade log or a price scan from the addon. Press Export to clipboard in game, then Ctrl+C.'}</span>`; }
     return;
   }
   e.preventDefault();
@@ -1583,7 +1584,7 @@ function renderGameCheck(lists) {
     const wrong = [...line('missing'), ...line('price')], gone = line('gone'), ul = (l) => `<ul style="margin:2px 0;padding-left:18px">${l.map(li).join('')}</ul>`;
     return `<div data-key="${esc(g.who + g.house)}">` + (g.diffs.length ? '' : `<span class="good">✓ Matches the game.</span> ${who}: ${g.units} on auction for ${coin(g.value)}, as listed in game at ${when}.`) +
       (wrong.length ? `<div class="bad"><b>This page does not match the game.</b> ${who}, as listed in game at ${when}:</div>${ul(wrong)}` : '') +
-      (gone.length ? `<div class="warn">No longer up in game, still listed here. ${who}, read at ${when}. They sold or ran out: collect the mail and paste a new export. If the mailbox is already empty, this page is wrong.</div>${ul(gone)}` : '') + '</div>';
+      (gone.length ? `<div class="warn">No longer up in game, still listed here. ${who}, read at ${when}. They sold, ran out or were cancelled: collect the mail and paste a new export. If the item is already back or listed again, the cancel is missing in the log: mark the old auction as Failed.</div>${ul(gone)}` : '') + '</div>';
   }).join(''));
 }
 function renderPortfolio(d, rows, s) {

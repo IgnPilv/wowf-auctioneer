@@ -30,9 +30,10 @@ const DEFAULTS = {
   favorites: [],
   tags: {}, // watched item id: one of TAGS
 };
-const TAGS = ['winner', 'fast', 'slow', 'stop', 'experimental'];
+const TAGS = ['winner', 'fast', 'slow', 'stop', 'experimental', 'guide'];
 let cfg = { ...DEFAULTS };
 try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')) }; } catch { /* first run */ }
+cfg.cuts = { ...cfg.cuts, vendor: 0 }; // sell_house 'vendor' = sold to a vendor: no cut, and not an auction in the sales figures
 // Open pages ask /api/version every few seconds and load again only what changed. BOOT keeps the counters unique across restarts.
 const BOOT = Date.now().toString(36);
 let cfgRev = 0, tradesRev = 0;
@@ -52,6 +53,15 @@ CREATE TABLE IF NOT EXISTS watch_log(t INTEGER, item_id INTEGER, region TEXT, re
   buy_min INTEGER, buy_qty INTEGER, sell_min INTEGER, sell_qty INTEGER, net INTEGER, margin REAL,
   buy_scanned INTEGER, sell_scanned INTEGER);
 CREATE INDEX IF NOT EXISTS watch_log_item ON watch_log(item_id, region, realm, t);`);
+// A placeholder must never be kept as an item's name: the name goes by the item's id, whatever the page sends.
+const noName = (n) => !n || /^(item( \d+)?|\d+|loading…)$/i.test(String(n).trim());
+const savedName = (id) => db.prepare('SELECT name FROM items WHERE id = ?').get(id)?.name || null;
+async function itemName(id, given) {
+  return savedName(id) || (await itemInfo(id, cfg.home.region).catch(() => null))?.item?.name || (noName(given) ? `Item ${id}` : String(given));
+}
+if (cfg.watch.some((w) => noName(w.name) && savedName(w.id))) { // put right what was saved without a name
+  cfg.watch = cfg.watch.map((w) => (noName(w.name) ? { ...w, name: savedName(w.id) || w.name } : w)); saveCfg();
+}
 const KEEP_DAYS = cfg.keepDays || 45; // hourly full-house scans older than this are dropped
 
 // Store the full latest scan of both houses of the home realm (once per new scan).
@@ -169,7 +179,7 @@ const nowItems = async (region, set, faction) => withLive(await houseItems(regio
 // WFP1;<character>;<house>;<time>;<id>:<price>:<number listed>;...;END<count>   No price: the game gave no answer for it.
 function parseLive(text) {
   const m = /^WFP1;([^;]+);(horde|alliance|neutral);(\d{9,11});(.*);END(\d+)$/.exec(String(text || '').replace(/[\r\n]+/g, '').trim());
-  if (!m) return { error: 'That is not a complete price scan from the addon. Press Export in game and copy it again.' };
+  if (!m) return { error: 'That is not a complete price scan from the addon. Press Scan prices in game and copy it again.' };
   const rows = m[4].split(';').map((p) => /^(\d{1,9}):(\d{0,12}):(\d{0,9})$/.exec(p)).filter(Boolean).map((r) => ({ id: +r[1], price: r[2] === '' ? null : +r[2], qty: +r[3] }));
   if (!rows.length || rows.length !== +m[5] || rows.length > 2000) return { error: 'The price scan is damaged. Copy it again from the addon.' };
   const t = +m[3], now = Math.floor(Date.now() / 1000);
@@ -325,6 +335,7 @@ async function collectBlizzard(faction) {
     if (!x.unit_price) continue;
     cur.set(x.id, { item: x.item.id, variant: '', kind: 1, price: x.unit_price, qty: x.quantity || 1, tl: TL[x.time_left] ?? 2 });
   }
+  try { ownSales.track(hk, faction); } catch (e) { console.error(`[likely sold] ${e.message}`); }
   const prev = db.prepare('SELECT * FROM bz_live WHERE hk = ?').all(hk);
   const gap = last ? scan - last : 0;
   const classify = prev.length > 0 && gap > 0 && gap <= 2.5 * 3600; // after a long pause nothing can be told apart
@@ -392,6 +403,7 @@ async function collectBlizzard(faction) {
     db.prepare('DELETE FROM bz_scans WHERE scan < ?').run(old);
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
+  try { ownSales.track(hk, faction); } catch (e) { console.error(`[likely sold] ${e.message}`); }
   try { logBooks(hk, scan); } catch (e) { console.error(`[book log] ${e.message}`); }
   let sold = 0, canc = 0, exp = 0;
   for (const f of flow.values()) { sold += f.sold; canc += f.cancelled; exp += f.expired; }
@@ -399,15 +411,26 @@ async function collectBlizzard(faction) {
     (classify ? `; since last scan about ${sold} units sold, ${canc} cancelled, ${exp} expired or unclear` : '; first scan, nothing to compare yet'));
 }
 
+// Worked out once per scan and period: these figures only change when a scan is added or falls out of the period.
+const statsKept = new Map(), bookKept = new Map();
 function bzStats(hk, hours) {
   const since = Math.floor(Date.now() / 1000) - hours * 3600;
   const cov = db.prepare('SELECT COALESCE(SUM(gap), 0) g, COUNT(*) n FROM bz_scans WHERE hk = ? AND scan >= ? AND classified = 1').get(hk, since);
+  const range = db.prepare('SELECT MIN(scan) a, MAX(scan) b, COUNT(*) n FROM bz_scans WHERE hk = ? AND scan >= ?').get(hk, since), k = `${hk}|${hours}`, key = `${range.a}:${range.b}:${range.n}`, was = statsKept.get(k);
+  if (was?.key === key) return { hours: cov.g / 3600, scans: cov.n, byId: new Map(was.rows.map((r) => [r.id, r])) };
   const rows = db.prepare(`SELECT item_id id, SUM(sold) sold, SUM(sold_value) value, SUM(cancelled) cancelled, SUM(expired) expired, SUM(added) added
     FROM bz_flow WHERE hk = ? AND scan >= ? GROUP BY item_id`).all(hk, since);
+  statsKept.set(k, { key, rows });
   return { hours: cov.g / 3600, scans: cov.n, byId: new Map(rows.map((r) => [r.id, r])) };
 }
-const bzBook = (hk, itemId) => db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n, MIN(tl) tl FROM bz_live
+function bzBook(hk, itemId) {
+  const scan = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?').get(hk).m, k = `${hk}|${itemId}`, was = bookKept.get(k);
+  if (was && was.scan === scan) return was.rows;
+  const rows = db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n, MIN(tl) tl FROM bz_live
   WHERE hk = ? AND item_id = ? AND variant = '' GROUP BY price ORDER BY price LIMIT 8`).all(hk, itemId);
+  bookKept.set(k, { scan, rows });
+  return rows;
+}
 // Full depth of one item on one house: every price level, cheapest first.
 function bzDepth(hk, itemId) {
   const levels = db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n,
@@ -595,13 +618,65 @@ async function deals(sellOn, minNet, minSpd) {
   return { sellOn, houses, total: all.length, counts: { flip: count('flip'), under: count('under'), dip: count('dip') }, items: all }; // the page shows the best 60, its quick filter looks through all of them
 }
 
+// ---------- new lows ----------
+// Which items of a house cost less now than on each of the last days. The days before today come from the daily history
+// (the lowest price seen on each day, UTC days, back to the start of the game), today also from the newest hourly scans.
+// since: how many days back nothing was cheaper. all: nothing was cheaper in the whole history. prev: the lowest price of the
+// days looked at. usual: the middle of those days' lowest prices, so one odd listing does not count as the usual price.
+function lowOf(price, past, days) { // past: Map(days ago -> lowest price that day); 0 = today
+  let since = 0, seenAll = 0, lower = null, oldest = 0;
+  for (const k of past.keys()) if (k > oldest) oldest = k;
+  if (past.has(0) && past.get(0) < price) return null;
+  for (let k = 1; k <= oldest; k++) {
+    const p = past.get(k);
+    if (p == null) continue; // nothing listed that day
+    if (p < price) { lower = { ago: k, price: p }; break; }
+    since = k; seenAll++;
+  }
+  if (!seenAll) return null;
+  if (lower) since = lower.ago - 1; // days without a listing in between were not cheaper either
+  const win = [], late = [];
+  for (let k = 1; k <= days; k++) { const p = past.get(k); if (p != null) { win.push(p); if (k <= 3) late.push(p); } }
+  if (!win.length) return null;
+  const usual = median(win);
+  return { since, all: !lower, lower, prev: Math.min(...win), usual, seen: win.length, slide: late.length > 1 && win.length >= 6 && median(late) < 0.9 * usual };
+}
+async function lows(house, days) {
+  const { region, set } = cfg.home, s = await setInfo(region, set), day = Math.floor(Date.now() / 86400e3);
+  const [N, O, H, { hk }] = await Promise.all([nowItems(region, set, house), nowItems(region, set, house === cfg.buy ? cfg.sell : cfg.buy), houseHistory(region, s.houses[house]), homeHk(house)]);
+  const history = Math.max(0, ...H.days.map((d) => day - Math.floor(d / 86400)));
+  days = Math.min(days, history);
+  const f = H.fields.indexOf('minp'), ago = H.days.map((d) => day - Math.floor(d / 86400)), today = new Map();
+  // the daily history can be an hour old
+  for (const r of db.prepare(`SELECT item_id id, MIN(minp) p FROM prices WHERE minp > 0 AND scan_id IN
+    (SELECT id FROM scans WHERE region = ? AND realm = ? AND faction = ? AND scanned >= ? ORDER BY scanned DESC LIMIT 3) GROUP BY item_id`).all(region, set, house, day * 86400)) today.set(r.id, r.p);
+  const up = db.prepare('SELECT SUM(qty) q FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND price > 0 AND price <= ?'), items = [];
+  for (const [id, x] of N.items) {
+    if (!x.minp || !H.items[id]) continue;
+    const past = new Map();
+    H.items[id].forEach((v, i) => { if (v && v[f] > 0 && ago[i] >= 0) past.set(ago[i], v[f]); });
+    if (today.has(id)) past.set(0, Math.min(today.get(id), past.get(0) ?? Infinity));
+    const l = lowOf(x.minp, past, days);
+    if (!l || !(l.since >= days || l.all) || l.seen < days / 2) continue; // listed on fewer than half of the days: too little to go by
+    items.push({ id, name: x.name, price: x.minp, other: O.items.get(id)?.minp ?? null, live: x.live || null, qty: (x.live ? null : up.get(hk, id, x.minp).q) || null, total: x.qty, ...l });
+  }
+  return { house, days, history, scanned: N.scanned || N.ts, items };
+}
+
 // ---------- crafting profit ----------
-// Reagents sold by vendors: [vendor price in copper, name]. Classic values (4x the vendor sell price shown in the tooltip).
+// Reagents that vendors sell without limit: [price of one in copper, name]. Prices are Blizzard's own item data for
+// Forever (purchase_price / purchase_quantity), read 2026-12-27; only items known to be ordinary vendor goods are here.
 const VENDOR = {
   2320: [10, 'Coarse Thread'], 2321: [100, 'Fine Thread'], 4291: [500, 'Silken Thread'], 8343: [2000, 'Heavy Silken Thread'],
   14341: [5000, 'Rune Thread'], 2324: [25, 'Bleach'], 2604: [50, 'Red Dye'], 2605: [100, 'Green Dye'], 6260: [50, 'Blue Dye'],
   4340: [350, 'Gray Dye'], 4341: [500, 'Yellow Dye'], 4342: [2500, 'Purple Dye'], 6261: [1000, 'Orange Dye'], 2325: [1000, 'Black Dye'],
   10290: [2500, 'Pink Dye'],
+  2880: [100, 'Weak Flux'], 3466: [2000, 'Strong Flux'], 18567: [150000, 'Elemental Flux'], 3857: [500, 'Coal'], 6217: [124, 'Copper Rod'],
+  3371: [4, 'Empty Vial'], 3372: [40, 'Leaded Vial'], 8925: [500, 'Crystal Vial'], 18256: [6000, 'Imbued Vial'],
+  2678: [2, 'Mild Spices'], 2692: [40, 'Hot Spices'], 3713: [160, 'Soothing Spices'], 4289: [50, 'Salt'],
+  4399: [200, 'Wooden Stock'], 4400: [2000, 'Heavy Stock'], 4470: [38, 'Simple Wood'], 11291: [4500, 'Star Wood'],
+  159: [5, 'Refreshing Spring Water'], 1179: [25, 'Ice Cold Milk'], 4536: [5, 'Shiny Red Apple'], 6530: [100, 'Nightcrawlers'],
+  17034: [200, 'Maple Seed'], 17035: [400, 'Stranglethorn Seed'],
 };
 const allRecipes = () => cached('recipes', 3600e3, () => api('/recipes'));
 const itemInfo = (id, region) => cached(`item:${id}:${region}`, 3600e3, () => api(`/item/${id}?region=${region}`));
@@ -756,17 +831,58 @@ async function crafts(profession) {
   return { profession, region, set, label: s.label, mine, other, cuts: cfg.cuts, skill: cfg.skill?.[profession] ?? 334, recipes: out };
 }
 
+// ---------- craft cost ----------
+// Every recipe of every profession, short, for the page to search and add up (desk-craft.js):
+// [recipe, name, profession, product, how many it makes, skill, [material, how many, ...], [taught by item, ...], other name]
+async function recipeList() {
+  const plain = (n) => n.replace(/^[^:]+: /, '');
+  return { recipes: (await allRecipes()).recipes.map((r) => {
+    const taught = r.taught_by || [], other = taught.map(savedName).find((n) => n && plain(n) !== r.name);
+    return [r.recipe, r.name, r.profession, r.product || null, r.qty || 1, r.skill, r.reagents.flat(), taught, ...(other ? [plain(other)] : [])];
+  }) };
+}
+// What these items cost now: every price step on both houses of this profile, the vendor's price, and what they sold for.
+async function craftPrices(ids) {
+  const { region, set } = cfg.home, s = await setInfo(region, set), items = {}, H = {}, A = {}, F = {}, hk = {};
+  for (const f of [cfg.buy, cfg.sell]) {
+    A[f] = await nowItems(region, set, f); hk[f] = (await homeHk(f)).hk; F[f] = bzStats(hk[f], 168);
+    H[f] = await houseHistory(region, s.houses[f]).catch(() => null);
+  }
+  const lv = db.prepare("SELECT price p, SUM(qty) q FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND variant = '' AND price > 0 GROUP BY price ORDER BY price LIMIT 200");
+  await Promise.all(ids.map(async (id) => {
+    const out = { name: null, vendor: VENDOR[id]?.[0] ?? null, on: {}, est: null };
+    let last = null;
+    for (const f of [cfg.buy, cfg.sell]) {
+      const it = A[f].items.get(id), fl = F[f].byId.get(id);
+      let L = lv.all(hk[f], id).map((r) => [r.p, r.q]);
+      if (it?.live) L = [[it.minp, it.qty || 1], ...L.filter((l) => l[0] > it.minp)]; // an in-game scan is newer than the order book
+      else if (!it && A[f] && livePrices(region, set, f, A[f].scanned || A[f].ts).has(id)) L = []; // that scan found none
+      else if (!L.length && it?.minp) L = [[it.minp, it.qty || 1]]; // without the order book: the lowest price stands for all of them
+      out.name ||= it?.name;
+      out.on[f] = { lv: L, day: F[f].hours >= 1 ? (fl?.sold || 0) / (F[f].hours / 24) : null, avg: fl?.sold ? Math.round(fl.value / fl.sold) : null };
+      const k = !L.length && H[f] ? lastKnown(H[f], id) : null;
+      if (k && (!last || k.daysAgo < last.daysAgo)) last = { ...k, f };
+    }
+    out.name = savedName(id) || out.name || VENDOR[id]?.[1] || await itemName(id);
+    if (last && !Object.values(out.on).some((o) => o.lv.length)) out.est = { price: last.price, src: `last seen on ${last.f} ${last.daysAgo < 1 ? 'today' : last.daysAgo === 1 ? 'yesterday' : last.daysAgo + ' days ago'}` };
+    items[id] = out;
+  }));
+  return { items };
+}
+
 // ---------- my trades (the user's own buy/sell log) ----------
 db.exec(`CREATE TABLE IF NOT EXISTS trades(id INTEGER PRIMARY KEY, created INTEGER, item_id INTEGER, item TEXT, qty INTEGER,
   buy_house TEXT, buy_price INTEGER, sell_house TEXT, list_price INTEGER, deposit INTEGER, status TEXT, note TEXT)`);
 try { db.exec('ALTER TABLE trades ADD COLUMN closed INTEGER'); } catch { /* column already there */ }
 try { db.exec('ALTER TABLE trades ADD COLUMN auction_id INTEGER'); } catch { /* column already there */ } // the game's auction number, when the listing came from the addon
+try { db.exec('ALTER TABLE trades ADD COLUMN own INTEGER'); } catch { /* column already there */ } // 1 = the user's own auction, such as something they crafted: followed, but no trade
 const TRADE_STATUS = ['holding', 'listed', 'sold', 'expired', 'cancelled'];
 try { db.exec('ALTER TABLE trades ADD COLUMN hours INTEGER'); } catch { /* column already there */ }
 try { db.exec('ALTER TABLE trades ADD COLUMN seen_scan INTEGER'); } catch { /* column already there */ }
 try { db.exec('ALTER TABLE trades ADD COLUMN relisted INTEGER'); } catch { /* column already there */ } // a failed auction whose item went back up as a new row: no longer stock of its own
 try { db.exec('ALTER TABLE trades ADD COLUMN listed_at INTEGER'); } catch { /* column already there */ } // when a held row was put up, if later than when it was logged
 db.exec('CREATE TABLE IF NOT EXISTS gold_moves(id INTEGER PRIMARY KEY, t INTEGER, amount INTEGER, note TEXT)'); // gold put into trading (starting gold, loans) or, below zero, taken out
+db.exec('CREATE TABLE IF NOT EXISTS gold_due(id INTEGER PRIMARY KEY, t INTEGER, amount INTEGER, note TEXT)'); // gold still to be paid out, such as the rest of a loan: shown, not taken off until it is paid
 // Vendor sell prices, kept for good: looked up online once, or typed in by the user for items the lookup does not know.
 db.exec('CREATE TABLE IF NOT EXISTS vendor_prices(key TEXT PRIMARY KEY, price INTEGER, src TEXT, saved INTEGER)');
 const vendorKey = (id, name) => (id ? 'i' + id : 'n' + String(name || '').trim().toLowerCase());
@@ -845,7 +961,7 @@ function purse(rows) {
   let done = 0, out = 0;
   for (const t of rows) {
     const k = t.qty || 1, cost = (t.buy_price || 0) * k, failed = t.status === 'expired' || t.status === 'cancelled';
-    if (t.status === 'sold') done += Math.round((t.list_price * (1 - (cfg.cuts[t.sell_house] ?? 0.05)) - t.buy_price) * k) || 0;
+    if (t.status === 'sold') done += t.buy_price == null ? 0 : Math.round((t.list_price * (1 - (cfg.cuts[t.sell_house] ?? 0.05)) - t.buy_price) * k) || 0; // without a buy price the gain is unknown, not the whole sale
     else if (t.pending) out += cost + (t.deposit || 0);
     else { if (failed) done -= t.deposit || 0; if (!t.relisted) out += cost; if (t.status === 'listed') out += t.deposit || 0; }
   }
@@ -861,9 +977,26 @@ const DURATIONS = [2, 8, 24];
 const DEPOSIT_RATES = { neutral: { 2: 0.05, 8: 0.2, 24: 0.6 }, horde: { 2: 0.05, 8: 0.2, 24: 0.6 }, alliance: { 2: 0.05, 8: 0.2, 24: 0.6 } };
 const depositRate = (house, hours) => cfg.depositRates?.[house]?.[hours] ?? DEPOSIT_RATES[house]?.[hours] ?? DEPOSIT_RATES.neutral[24];
 async function depositFor(itemId, house, hours = 24, name) {
-  const v = await vendorSell(itemId, name).catch(() => null);
-  if (v == null) return null;
-  return Math.max(1, Math.round(v * depositRate(house, DURATIONS.includes(+hours) ? +hours : 24)));
+  const f = await listFees(itemId, name).catch(() => null);
+  return f?.fees?.[house]?.[DURATIONS.includes(+hours) ? +hours : 24] ?? null;
+}
+// What listing one item costs on every house and for every length, and what a vendor pays for it.
+// Gear (sold as single pieces, kind 0) costs 5x on neutral: 0.25 / 1 / 3 x vendor price. This gives the game's own figure
+// for every listing in the addon's log (checked 2026-12-25). Without a known vendor price it is worked back from a past listing.
+async function listFees(id, name) {
+  const mult = (gear, h) => (gear && h === 'neutral' ? 5 : 1);
+  const past = id ? db.prepare("SELECT data FROM ah_events WHERE kind = 'L' AND json_extract(data, '$.item_id') = ?").all(id).map((r) => JSON.parse(r.data)).filter((x) => x.charged != null && x.house && DURATIONS.includes(x.hours)).map((x) => ({ h: x.house, k: x.hours, c: x.charged / (x.qty || 1) })) : [];
+  let v = await vendorSell(id, name).catch(() => null), gear = null, guess = false;
+  if (id) for (const f of [cfg.buy, cfg.sell]) { const r = db.prepare('SELECT MAX(kind) k FROM bz_live WHERE hk = ? AND item_id = ?').get((await homeHk(f)).hk, id); if (r?.k != null) gear = r.k === 0; }
+  const n = past.find((x) => x.h === 'neutral');
+  if (gear == null && v > 1 && n) gear = n.c / (v * depositRate(n.h, n.k)) > 3;
+  if (gear != null) {
+    const p = past.filter((x) => x.c > 1).sort((a, b) => depositRate(b.h, b.k) * mult(gear, b.h) - depositRate(a.h, a.k) * mult(gear, a.h))[0]; // the longest and dearest one is the most exact
+    const r = p && depositRate(p.h, p.k) * mult(gear, p.h);
+    if (p && (v == null || (p.c > 10 && Math.abs(p.c - v * r) > Math.max(1, p.c * 0.05)))) { v = Math.round(p.c / r); guess = true; } // the saved vendor price can be wrong, the game's charge is not
+  }
+  const fees = v == null ? null : Object.fromEntries(FACTIONS.map((h) => [h, Object.fromEntries(DURATIONS.map((k) => [k, Math.max(1, Math.floor(v * depositRate(h, k) * mult(gear, h) + 1e-6))]))]));
+  return { vendor: v, guess, gear, fees };
 }
 // A vendor price typed with a listing is kept, so it is asked for only once per item.
 function typedVendor(b, id, name) {
@@ -877,7 +1010,7 @@ function cleanTrade(b, partial) {
   if ('item' in b || !partial) o.item = String(b.item || '').trim().slice(0, 80);
   if ('item_id' in b) o.item_id = int(b.item_id);
   if ('qty' in b || !partial) o.qty = Math.max(1, int(b.qty) || 1);
-  for (const k of ['buy_house', 'sell_house']) if (k in b) o[k] = FACTIONS.includes(b[k]) ? b[k] : null;
+  for (const k of ['buy_house', 'sell_house']) if (k in b) o[k] = FACTIONS.includes(b[k]) || (k === 'sell_house' && b[k] === 'vendor') ? b[k] : null;
   for (const k of ['buy_price', 'list_price', 'deposit']) if (k in b) o[k] = int(b[k]);
   if ('status' in b || !partial) o.status = TRADE_STATUS.includes(b.status) ? b.status : 'holding';
   if ('note' in b) o.note = String(b.note || '').slice(0, 200);
@@ -889,6 +1022,9 @@ function cleanTrade(b, partial) {
 // 'kept' = a purchase, 'ignored' = something the addon saw that was never logged. A failed auction stays a failed
 // auction, because its deposit is really lost, and gets relisted = 2. All of them can be put back.
 const KEPT = "(status IN ('kept', 'ignored') OR relisted = 2)";
+// What a kept piece cost left the trading gold when it was bought. The gold readings since then get that difference at once,
+// so neither the free gold nor the check of the books waits for the next export.
+const shiftKept = (r, n, sign) => { if (r.buy_price) db.prepare('UPDATE gold_seen SET diff = diff - ? WHERE t >= ?').run(sign * r.buy_price * n, r.created / 1000); };
 function keepItem(b) {
   const id = Number.isInteger(b.item_id) ? b.item_id : null, name = String(b.item || '');
   let left = Math.max(1, Math.min(10000, Math.round(+b.qty) || 1));
@@ -897,11 +1033,12 @@ function keepItem(b) {
   db.exec('BEGIN IMMEDIATE');
   try {
     // the newest purchase first, then auctions that came back unsold
-    const rows = db.prepare(`SELECT * FROM trades WHERE ${same} AND (status = 'holding' OR (status IN ('expired', 'cancelled') AND COALESCE(relisted, 0) = 0)) ORDER BY status = 'holding' DESC, created DESC, id DESC`).all(key);
+    const rows = db.prepare(`SELECT * FROM trades WHERE ${same} AND ${NOT_OWN} AND (status = 'holding' OR (status IN ('expired', 'cancelled') AND COALESCE(relisted, 0) = 0)) ORDER BY status = 'holding' DESC, created DESC, id DESC`).all(key);
     for (const r of rows) {
       if (!left) break;
       const q = r.qty || 1, n = Math.min(q, left), held = r.status === 'holding';
       left -= n;
+      shiftKept(r, n, 1);
       if (n === q) db.prepare(held ? "UPDATE trades SET status = 'kept', closed = ? WHERE id = ?" : 'UPDATE trades SET relisted = 2 WHERE id = ?').run(...(held ? [Date.now(), r.id] : [r.id]));
       else { // only part of a row of several pieces
         if (held) db.prepare('UPDATE trades SET qty = ? WHERE id = ?').run(q - n, r.id);
@@ -918,23 +1055,128 @@ function keepItem(b) {
     db.exec('COMMIT');
   } catch (e) { db.exec('ROLLBACK'); throw e; }
 }
+// The user's own auctions (own = 1): things they made or owned, sold on the side. The import goes on following them, so
+// their listing, sale, cancel and mail are all accounted for, but they are left out of the trades, the profit and the figures.
+// What they bring is gold from outside, like gold put in.
+const NOT_OWN = 'own IS NOT 1';
+function markOwn(ids, on) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const id of ids.slice(0, 10000)) {
+      const r = Number.isInteger(id) && db.prepare("SELECT * FROM trades WHERE id = ? AND status IN ('listed', 'sold', 'expired', 'cancelled')").get(id);
+      if (!r || !!r.own === on) continue;
+      db.prepare('UPDATE trades SET own = ? WHERE id = ?').run(on ? 1 : null, id);
+      // what the row added to the trading gold, taken off the readings since (settleGold works out the newest one itself)
+      const q = r.qty || 1, cost = r.relisted ? 0 : (r.buy_price || 0) * q, dep = r.deposit || 0;
+      const steps = [[r.created, -cost], [r.listed_at || r.created, -dep]];
+      if (r.status === 'sold') steps.push([r.closed || r.created, cost + dep + (r.list_price != null && r.buy_price != null ? Math.round((r.list_price * (1 - (cfg.cuts[r.sell_house] ?? 0.05)) - r.buy_price) * q) : 0)]);
+      for (const [t, c] of steps) if (c) for (const table of ['gold_seen', 'gold_step']) db.prepare(`UPDATE ${table} SET diff = diff + ? WHERE t >= ?`).run(on ? c : -c, t / 1000);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+// An auction the game shows but the trades do not, because its row was deleted: taken up again from the log as the user's own.
+function adoptOwn(b) {
+  const up = db.prepare('SELECT items FROM ah_up WHERE who = ? AND house = ?').get(String(b.who), String(b.house)), live = new Set(JSON.parse(up?.items || '[]').filter((i) => i[0] === b.item_id).map((i) => i[3]));
+  let n = 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const ev of db.prepare("SELECT uid, t, data, rows FROM ah_events WHERE kind = 'L' AND who = ? AND t > ?").all(String(b.who), Math.floor(Date.now() / 1000) - 4 * 86400)) {
+      const e = JSON.parse(ev.data), ids = (e.auctions || '').split(',').filter(Boolean).map(Number);
+      if (e.item_id !== b.item_id || e.house !== b.house || !ids.some((a) => live.has(a))) continue;
+      const dep = share(e.charged || 0, e.qty);
+      const rows = JSON.parse(ev.rows || '[]').map((id, i) => {
+        const r = tradeRow(id);
+        if (r && r.item_id === e.item_id) return id; // still there; a number can have gone to another row since
+        n++;
+        return Number(db.prepare("INSERT INTO trades(created, item_id, item, qty, sell_house, list_price, deposit, status, note, hours, listed_at, auction_id, own) VALUES(?,?,?,1,?,?,?,'listed','',?,?,?,1)")
+          .run(e.t * 1000, e.item_id, e.name, e.house, e.unit, dep[i] ?? null, e.hours, e.t * 1000, (ids.length === e.qty ? ids[i] : ids[0]) || null).lastInsertRowid);
+      });
+      db.prepare("UPDATE ah_events SET rows = ?, result = 'done', note = NULL WHERE uid = ?").run(JSON.stringify(rows), ev.uid);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+  if (!n) throw new Error('Its listing is not in the log, so it cannot be taken up here. Paste a new export from the game.');
+}
 function unkeepItem(id) {
+  const r = db.prepare("SELECT * FROM trades WHERE id = ? AND (status = 'kept' OR relisted = 2)").get(id);
+  if (r) shiftKept(r, r.qty || 1, -1);
   db.prepare("DELETE FROM trades WHERE id = ? AND status = 'ignored'").run(id);
   db.prepare("UPDATE trades SET status = 'holding', closed = NULL WHERE id = ? AND status = 'kept'").run(id);
   db.prepare('UPDATE trades SET relisted = 0 WHERE id = ? AND relisted = 2').run(id);
 }
+// Sold to a vendor: exactly these pieces, held ones or failed auctions that are still mine. A failed auction stays in the
+// log with its lost deposit and the sale gets a row of its own. A gold reading from after the sale already holds the
+// vendor's gold as a difference, so it is taken off there. t = when it was sold (ms).
+function vendorSale(b) {
+  const price = Math.round(+b.price), t = Number.isFinite(+b.t) && +b.t > 0 ? Math.min(+b.t, Date.now()) : Date.now(), ids = (Array.isArray(b.ids) ? b.ids : []).slice(0, 10000).filter(Number.isInteger);
+  if (!(price > 0) || !ids.length) throw new Error('The pieces and the price a vendor paid for one are needed.');
+  let got = 0;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const id of ids) {
+      const o = db.prepare("SELECT * FROM trades WHERE id = ? AND (status = 'holding' OR (status IN ('expired', 'cancelled') AND COALESCE(relisted, 0) = 0))").get(id);
+      if (!o) continue;
+      if (o.status === 'holding') db.prepare("UPDATE trades SET status = 'sold', sell_house = 'vendor', list_price = ?, deposit = 0, closed = ?, listed_at = NULL WHERE id = ?").run(price, t, id);
+      else {
+        db.prepare("INSERT INTO trades(created, item_id, item, qty, buy_house, buy_price, sell_house, list_price, deposit, status, note, closed) VALUES(?,?,?,?,?,?,'vendor',?,0,'sold','',?)").run(t, o.item_id, o.item, o.qty, o.buy_house, o.buy_price, price, t);
+        db.prepare('UPDATE trades SET relisted = 1 WHERE id = ?').run(id);
+      }
+      got += price * (o.qty || 1);
+    }
+    db.prepare('UPDATE gold_seen SET diff = diff - ? WHERE t >= ?').run(got, t / 1000);
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+// Back to a held piece, for a vendor sale booked by mistake.
+function undoVendorSale(ids) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    for (const id of ids.slice(0, 10000)) {
+      const o = Number.isInteger(id) && db.prepare("SELECT * FROM trades WHERE id = ? AND status = 'sold' AND sell_house = 'vendor'").get(id);
+      if (!o) continue;
+      db.prepare("UPDATE trades SET status = 'holding', sell_house = NULL, list_price = NULL, deposit = NULL, closed = NULL WHERE id = ?").run(id);
+      db.prepare('UPDATE gold_seen SET diff = diff + ? WHERE t >= ?').run(o.list_price * (o.qty || 1), o.closed / 1000);
+    }
+    db.exec('COMMIT');
+  } catch (e) { db.exec('ROLLBACK'); throw e; }
+}
+// Which character has each listed auction up (r.who): from the log, else the only character with auctions on that house.
+function nameOwners(rows) {
+  const owner = new Map(), at = {};
+  for (const e of db.prepare("SELECT who, rows FROM ah_events WHERE kind = 'L' AND t > ? ORDER BY seq").all(Math.floor(Date.now() / 1000) - 4 * 86400)) for (const id of JSON.parse(e.rows || '[]')) owner.set(id, e.who);
+  for (const u of db.prepare('SELECT who, house FROM ah_up').all()) (at[u.house] ??= []).push(u.who);
+  for (const r of rows) if (r.status === 'listed') r.who = owner.get(r.id) ?? (at[r.sell_house]?.length === 1 ? at[r.sell_house][0] : null);
+}
+// Pieces listed at each price of one item, and the items sold by the unit: read once per scan of the order book.
+const levelsKept = new Map();
+let unitsKept = null;
+function priceLevels(hk, id, scan) {
+  const k = `${hk}|${id}`, was = levelsKept.get(k);
+  if (was?.scan === scan) return was.at;
+  const at = new Map(db.prepare('SELECT price, SUM(qty) q FROM bz_live WHERE hk = ? AND item_id = ? GROUP BY price').all(hk, id).map((r) => [r.price, r.q]));
+  levelsKept.set(k, { scan, at });
+  return at;
+}
+function unitItems() {
+  const key = db.prepare("SELECT group_concat(k) k FROM (SELECT hk || MAX(scan) k FROM bz_scans GROUP BY hk)").get().k;
+  if (unitsKept?.key !== key) unitsKept = { key, ids: new Set(db.prepare('SELECT DISTINCT item_id FROM bz_live WHERE kind = 1').all().map((r) => r.item_id)) };
+  return unitsKept.ids;
+}
 async function listTrades() {
   const rev = `${BOOT}.${tradesRev}`; // taken before reading, so a change made meanwhile is noticed by the next check
-  const rows = db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' ORDER BY id DESC").all();
+  const all = db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' ORDER BY id DESC").all();
   const kept = db.prepare(`SELECT id, item_id, item, qty, buy_price, status, closed FROM trades WHERE ${KEPT} ORDER BY closed DESC, id DESC`).all();
-  const pending = pendingSales(rows), game = gameCheck(rows);
+  const pending = pendingSales(all), game = gameCheck(all);
+  nameOwners(all);
+  const rows = all.filter((r) => !r.own);
+  const own = all.filter((r) => r.own && r.relisted !== 1).map((r) => ({ id: r.id, item_id: r.item_id, item: r.item, qty: r.qty, status: r.status, list_price: r.list_price, sell_house: r.sell_house, hours: r.hours, created: r.created, listed_at: r.listed_at, closed: r.closed, pending: r.pending, who: r.who }));
   const back = {}; // current prices per fallback house
   const vend = new Map(); // what a vendor pays for one, per item
   for (const t of rows) { const k = vendorKey(t.item_id, t.item); if (!vend.has(k)) vend.set(k, await vendorSell(t.item_id, t.item).catch(() => null)); }
   // Hundreds of rows share the same few items and prices, so each question to the order book is asked once per request.
-  const byUnit = new Set(rows.some((t) => t.status === 'listed' && t.item_id) ? db.prepare('SELECT DISTINCT item_id FROM bz_live WHERE kind = 1').all().map((r) => r.item_id) : []);
-  const lastRead = new Map(), onBook = new Map();
-  const maxScan = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?'), atThisPrice = db.prepare('SELECT COALESCE(SUM(qty), 0) q FROM bz_live WHERE hk = ? AND item_id = ? AND price = ?');
+  const byUnit = unitItems(), lastRead = new Map();
+  const maxScan = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?');
   for (const t of rows) { // for listed rows: is an auction at exactly this price still on the order book?
     t.vendor = vend.get(vendorKey(t.item_id, t.item)) ?? null;
     // Fallback if it never sells where it is listed: the lowest price now on the house it was bought on.
@@ -964,9 +1206,7 @@ async function listTrades() {
         if (!lastRead.has(hk)) lastRead.set(hk, maxScan.get(hk).m || null);
         t.bookScan = lastRead.get(hk); // when the order book was last read
         if (t.bookScan) {
-          const k = `${hk}:${t.item_id}:${t.list_price}`;
-          if (!onBook.has(k)) onBook.set(k, atThisPrice.get(hk, t.item_id, t.list_price).q);
-          t.onBook = onBook.get(k);
+          t.onBook = priceLevels(hk, t.item_id, t.bookScan).get(t.list_price) || 0;
         }
       } catch { /* house not tracked */ }
     }
@@ -998,6 +1238,7 @@ async function listTrades() {
       if (Date.now() > (t.listed_at || t.created) + (t.hours || 24) * 3600e3) t.maybeExpired = true; else t.maybeSold = true;
     }
   }
+  ownSales.mark(rows, byUnit);
   const rates = {}; for (const f of FACTIONS) { rates[f] = {}; for (const h of DURATIONS) rates[f][h] = depositRate(f, h); }
   // what the addon last saw on each character, only for items that are in the trade log
   const mine = new Set(rows.map((t) => t.item_id).filter(Boolean));
@@ -1009,7 +1250,20 @@ async function listTrades() {
   // the lowest price of each of those items on both houses, to compare where to sell
   const houseNow = {};
   for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
-  return { purse: purse(rows), tests, houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, kept, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
+  return { purse: purse(rows), tests, houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, books: books(rows, game), upRead: db.prepare('SELECT MAX(t) m FROM ah_up').get().m, kept, own, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldDue: db.prepare('SELECT * FROM gold_due ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
+}
+
+// The page, the profile totals and the work list all ask for this at the same moment, so one answer serves them all. It is
+// used again only while nothing was written to the database, no setting or price changed, and for 15 seconds at most.
+let tradesKept = null;
+const tradesKey = () => [db.prepare('SELECT total_changes() c').get().c, db.prepare('PRAGMA data_version').get().data_version, tradesRev, stateRev(agesSeen)].join('|');
+function tradesText() {
+  const key = tradesKey();
+  if (tradesKept?.key === key && Date.now() - tradesKept.at < 15e3) return tradesKept.text;
+  const mine = { key, at: Date.now() };
+  mine.text = listTrades().then((x) => JSON.stringify(x));
+  mine.text.catch(() => { if (tradesKept === mine) tradesKept = null; });
+  return (tradesKept = mine).text;
 }
 
 // ---------- trade log from the game ----------
@@ -1021,8 +1275,10 @@ CREATE TABLE IF NOT EXISTS ah_imports(id INTEGER PRIMARY KEY, t INTEGER, log_sta
 CREATE TABLE IF NOT EXISTS ah_stock(who TEXT PRIMARY KEY, bags_t INTEGER, bank_t INTEGER, mail_t INTEGER, items TEXT);
 CREATE TABLE IF NOT EXISTS ah_pending(who TEXT, house TEXT, auction INTEGER, item_id INTEGER, qty INTEGER, amount INTEGER, due INTEGER);
 CREATE TABLE IF NOT EXISTS ah_up(who TEXT, house TEXT, t INTEGER, items TEXT, PRIMARY KEY(who, house));
+CREATE TABLE IF NOT EXISTS ah_checked(id INTEGER PRIMARY KEY, t INTEGER);
 CREATE TABLE IF NOT EXISTS ah_gold(who TEXT PRIMARY KEY, t INTEGER, amount INTEGER, mail INTEGER);
 CREATE TABLE IF NOT EXISTS gold_seen(day TEXT PRIMARY KEY, t INTEGER, diff INTEGER);
+CREATE TABLE IF NOT EXISTS gold_step(t INTEGER PRIMARY KEY, diff INTEGER, have TEXT);
 CREATE TABLE IF NOT EXISTS ah_pending_seen(who TEXT, house TEXT, t INTEGER, PRIMARY KEY(who, house))`); // what each character has, and what it sold with the gold still on its way, as last seen by the addon
 const AH_FIELDS = {
   B: ['house', '#item_id', '#qty', '#total'], L: ['house', '#item_id', '#qty', '#unit', '#bid', '#hours', '#quote', '#charged', 'auctions'],
@@ -1031,7 +1287,7 @@ const AH_FIELDS = {
 };
 function parseAhLog(text) {
   const m = /^WFA1;(\d{9,11});(.*);END(\d+)$/.exec(String(text || '').replace(/[\r\n]+/g, '').trim());
-  if (!m) return { error: 'That is not a complete log from the addon. Press Export in game and copy it again.' };
+  if (!m) return { error: 'That is not a complete log from the addon. Press Export to clipboard in game and copy it again.' };
   const events = [], stock = [], pending = [], up = [], gold = [];
   for (const line of m[2].split(';')) {
     if (line.startsWith('I:')) { // I:<character>:<bags, bank, mailbox read at>:<item>=<bags>/<bank>/<mailbox>,...
@@ -1056,7 +1312,7 @@ function parseAhLog(text) {
     if (line.startsWith('A:')) { // A:<character>:<house>:<read at>:<item>=<number>/<price>/<auction>,... what is still up, from addon 1.5 on
       const x = /^A:([^:]{1,60}):(horde|alliance|neutral):(\d{9,11}):((?:\d{1,9}=\d{1,7}\/\d{1,12}\/\d{0,14}(?:,|$))*)$/.exec(line);
       if (!x) return { error: 'The log is damaged. Copy it again from the addon.' };
-      up.push({ who: x[1], house: x[2], at: +x[3], items: x[4].split(',').filter(Boolean).map((i) => i.split(/[=/]/).map(Number).slice(0, 3)) });
+      up.push({ who: x[1], house: x[2], at: +x[3], items: x[4].split(',').filter(Boolean).map((i) => i.split(/[=/]/).map(Number).slice(0, 4)), auctions: x[4].split(',').map((i) => +i.split('/')[2]).filter(Boolean) });
       continue;
     }
     const p = line.split(':'), kind = p[4], F = AH_FIELDS[kind];
@@ -1077,7 +1333,7 @@ function parseAhLog(text) {
 // An amount shared over n units so that the parts add up exactly.
 const share = (total, n) => Array.from({ length: n }, (_, i) => Math.floor(total / n) + (i < total % n ? 1 : 0));
 const tradeRow = (id) => db.prepare('SELECT * FROM trades WHERE id = ?').get(id);
-const sameRow = (a, b) => !!a && !!b && ['status', 'buy_price', 'list_price', 'sell_house', 'deposit', 'hours', 'closed', 'relisted', 'listed_at', 'note', 'item', 'qty'].every((k) => (a[k] ?? null) === (b[k] ?? null));
+const sameRow = (a, b) => !!a && !!b && ['status', 'buy_price', 'list_price', 'sell_house', 'deposit', 'hours', 'closed', 'relisted', 'listed_at', 'note', 'item', 'qty', 'own'].every((k) => (a[k] ?? null) === (b[k] ?? null));
 
 // Keeps the newest count of each place, so pasting an older log changes nothing.
 function saveStock(stock) {
@@ -1135,8 +1391,10 @@ function pendingSales(rows) {
   const mails = db.prepare("SELECT who, t, data, rows FROM ah_events WHERE kind = 'S'").all().map((r) => ({ who: r.who, ...JSON.parse(r.data), t: r.t, rows: JSON.parse(r.rows || '[]') })).sort((a, b) => a.t - b.t);
   for (const m of mails) m.left = m.qty || 1; // units not yet matched to a sale
   const byMail = new Set(mails.flatMap((m) => m.rows)), used = new Set(), out = [], unitGood = db.prepare('SELECT 1 FROM bz_live WHERE item_id = ? AND kind = 1 LIMIT 1');
+  const byItem = new Map(list.map((p) => [p.item_id, []])); // the log is long: go through it once, not once per sale
+  for (const r of rows) byItem.get(r.item_id)?.push(r);
   for (const p of list) {
-    const own = rows.filter((r) => r.item_id === p.item_id), prices = new Set(own.map((r) => r.list_price));
+    const own = byItem.get(p.item_id), prices = new Set(own.map((r) => r.list_price));
     const name = own[0]?.item || db.prepare('SELECT name FROM items WHERE id = ?').get(p.item_id)?.name || `Item ${p.item_id}`;
     // the game gives the sum for all units; should it ever be the price of one, the trade log tells
     const unit = prices.has(p.amount) && !prices.has(p.amount / p.qty) ? p.amount : p.amount / p.qty;
@@ -1147,6 +1405,7 @@ function pendingSales(rows) {
     if (hand.length) { hand.forEach((r) => used.add(r)); continue; }
     const mine = take(own.filter((r) => r.status === 'listed' && (r.listed_at || r.created) <= p.due * 1000).sort((a, b) => (b.auction_id === p.auction) - (a.auction_id === p.auction) || (a.listed_at || a.created) - (b.listed_at || b.created) || a.id - b.id));
     mine.forEach((r) => { used.add(r); r.pending = p.due; });
+    if (mine.length && mine.every((r) => r.own)) continue; // the user's own auction, no trade
     const net = Math.round(unit * p.qty * (1 - (cfg.cuts[p.house] ?? 0.05)));
     out.push({ item_id: p.item_id, item: name, qty: p.qty, unit, house: p.house, who: p.who, due: p.due, net, profit: mine.length && mine.every((r) => r.buy_price != null) ? net - mine.reduce((a, r) => a + r.buy_price * (r.qty || 1), 0) : null });
   }
@@ -1172,7 +1431,7 @@ function settleGold() {
   if (last > at) return false;
   // the gold there should be: put in, plus what sales paid, less lost deposits and what is tied up in items and live deposits
   let gold = db.prepare('SELECT COALESCE(SUM(amount), 0) n FROM gold_moves').get().n;
-  for (const t of db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored'").all()) {
+  for (const t of db.prepare(`SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' AND ${NOT_OWN}`).all()) {
     const q = t.qty || 1, cost = (t.buy_price || 0) * q, dep = t.deposit || 0;
     if (t.status === 'sold') gold += t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - (cfg.cuts[t.sell_house] ?? 0.05)) - t.buy_price) * q) : 0;
     else if (t.status === 'expired' || t.status === 'cancelled') gold -= dep + (t.relisted ? 0 : cost);
@@ -1180,6 +1439,8 @@ function settleGold() {
   }
   const diff = have.reduce((a, g) => a + g.amount + g.mail, 0) - gold;
   db.prepare('INSERT OR REPLACE INTO gold_seen VALUES(?,?,?)').run(localDay(at * 1000), at, diff);
+  // every reading is kept as well, with the gold of all characters, so the check can tell when gold went and from whom
+  db.prepare('INSERT OR REPLACE INTO gold_step VALUES(?,?,?)').run(at, diff, JSON.stringify(Object.fromEntries(db.prepare('SELECT * FROM ah_gold').all().map((g) => [g.who, g.amount + g.mail]))));
   tradesRev++;
   return true;
 }
@@ -1210,7 +1471,7 @@ function gameCheck(rows) {
   for (const u of lists) {
     if (db.prepare("SELECT 1 FROM ah_events WHERE who = ? AND kind IN ('L', 'C', 'S', 'E') AND t > ? LIMIT 1").get(u.who, u.t)) continue;
     const alone = lists.filter((x) => x.house === u.house).length === 1, items = new Map();
-    const at = (id) => items.get(id) || items.set(id, { game: 0, sum: 0, each: 0, up: 0, value: 0, maybe: 0 }).get(id);
+    const at = (id) => items.get(id) || items.set(id, { game: 0, sum: 0, each: 0, up: 0, value: 0, maybe: 0, ownUp: 0, ownValue: 0 }).get(id);
     // the game may give the price of one or the sum of a stack: either is accepted
     for (const [id, n, price] of JSON.parse(u.items)) { const x = at(id); x.game += n; x.sum += price; x.each += price * n; }
     for (const r of rows) {
@@ -1219,12 +1480,13 @@ function gameCheck(rows) {
       if (from > u.t || left < -600) continue; // listed later, or ran out: the game no longer lists it
       const x = at(r.item_id);
       x.up += n; x.value += (r.list_price || 0) * n;
+      if (r.own) { x.ownUp += n; x.ownValue += (r.list_price || 0) * n; } // compared with the game, but not in the totals shown
       if (left < 600) x.maybe += n; // just about to run out when the list was read
     }
     const diffs = [], add = (id, x, kind) => diffs.push({ item_id: id, item: rows.find((r) => r.item_id === id)?.item || db.prepare('SELECT name FROM items WHERE id = ?').get(id)?.name || `Item ${id}`, game: x.game, page: x.up, kind });
     let units = 0, value = 0;
     for (const [id, x] of items) {
-      units += x.up; value += x.value;
+      units += x.up - x.ownUp; value += x.value - x.ownValue;
       if (x.game > x.up) add(id, x, 'missing');
       else if (x.game < x.up - x.maybe) add(id, x, 'gone');
       else if (x.game === x.up && x.value !== x.sum && x.value !== x.each) add(id, x, 'price');
@@ -1234,9 +1496,75 @@ function gameCheck(rows) {
   return out;
 }
 
+// ---------- do the books add up ----------
+// Looked at again after every import, whichever way it came in. Each check has a state: ok, look (something for the user to
+// look at) or none (this could not be checked), and the page shows all of them, also when nothing is wrong.
+const GOLD_SLACK = 10000; // postage, repairs and the like: gold that moved on a day without a trade and is not worth a word
+// Bought after a moment by a trading character and set aside as "for me": known spending, though it is no trade.
+function spentOnSelf(since) {
+  const others = new Set();
+  for (const e of db.prepare("SELECT who, rows FROM ah_events WHERE kind IN ('B', 'W')").all()) if (!(cfg.capital || []).includes(e.who)) for (const id of JSON.parse(e.rows || '[]')) others.add(id);
+  return db.prepare("SELECT id, buy_price, qty FROM trades WHERE (status = 'kept' OR relisted = 2 OR (own = 1 AND relisted IS NOT 1)) AND buy_price IS NOT NULL AND created > ?").all(since * 1000).filter((r) => !others.has(r.id)).reduce((a, r) => a + r.buy_price * (r.qty || 1), 0);
+}
+// What the user's own auctions brought between two readings, less their deposits: known gold, though it is no trade.
+function ownGold(from, to) {
+  const own = new Set(db.prepare('SELECT id FROM trades WHERE own = 1').all().map((r) => r.id));
+  if (!own.size) return 0;
+  let sum = 0;
+  for (const e of db.prepare("SELECT kind, data, rows FROM ah_events WHERE kind IN ('S', 'L') AND t > ? AND t <= ?").all(from, to)) {
+    const n = JSON.parse(e.rows || '[]').filter((id) => own.has(id)).length, x = JSON.parse(e.data);
+    if (n) sum += Math.round((e.kind === 'S' ? x.money || 0 : -(x.charged || 0)) * Math.min(1, n / (x.qty || 1)));
+  }
+  return sum;
+}
+// Between which two exports most of the difference came up, and whose gold changed then by more than the log explains.
+function goldWhen(since, off) {
+  const s = db.prepare('SELECT * FROM gold_step WHERE t >= ? ORDER BY t').all(since);
+  let best = null;
+  for (let i = 1; i < s.length; i++) { const d = s[i].diff - s[i - 1].diff - ownGold(s[i - 1].t, s[i].t); if (d * off > 0 && Math.abs(d) >= GOLD_SLACK && (!best || Math.abs(d) > Math.abs(best.d))) best = { d, a: s[i - 1], b: s[i] }; }
+  if (!best) return null;
+  const a = JSON.parse(best.a.have), b = JSON.parse(best.b.have), log = {};
+  for (const e of db.prepare("SELECT who, kind, data FROM ah_events WHERE kind IN ('B', 'S', 'L') AND t > ? AND t <= ?").all(best.a.t, best.b.t)) {
+    const x = JSON.parse(e.data);
+    log[e.who] = (log[e.who] || 0) + (e.kind === 'B' ? -x.total : e.kind === 'S' ? x.money : -(x.charged || 0));
+  }
+  const who = Object.keys(b).filter((n) => a[n] != null).map((n) => ({ who: n, off: b[n] - a[n] - (log[n] || 0) })).filter((x) => Math.abs(x.off) >= GOLD_SLACK);
+  return { from: best.a.t, to: best.b.t, who };
+}
+function books(rows, game) {
+  const un = new Map();
+  for (const r of rows) if (r.buy_price == null && !r.relisted) {
+    const k = r.item_id || r.item, x = un.get(k) || un.set(k, { id: r.item_id, item: r.item, sold: 0, listed: 0, bags: 0 }).get(k);
+    x[r.status === 'sold' ? 'sold' : r.status === 'listed' ? 'listed' : 'bags'] += r.qty || 1;
+  }
+  // a listing without a purchase is the check above; once its price is filled in, nothing is left to do
+  const open = db.prepare("SELECT uid, t, who, note FROM ah_events WHERE result = 'open' AND kind <> 'L' ORDER BY seq DESC").all();
+  const names = cfg.capital || [], read = names.map((n) => db.prepare('SELECT t FROM ah_gold WHERE who = ?').get(n)?.t || 0), at = names.length ? Math.min(...read) : 0;
+  const last = db.prepare('SELECT MAX(t) m FROM ah_events').get().m || 0, seen = db.prepare('SELECT * FROM gold_seen ORDER BY day DESC LIMIT 2').all();
+  const self = seen.length === 2 ? spentOnSelf(seen[1].t) : 0, mine = seen.length === 2 ? ownGold(seen[1].t, seen[0].t) : 0, off = seen.length === 2 ? seen[0].diff - seen[1].diff + self - mine : null, goldRead = at > 0 && last <= at && off != null && seen[0].t === at;
+  const lastImport = db.prepare('SELECT MAX(id) m FROM ah_imports WHERE undone IS NULL').get().m;
+  return {
+    at: db.prepare('SELECT t FROM ah_checked').get()?.t || null,
+    price: { state: un.size ? 'look' : 'ok', items: [...un.values()] },
+    log: { state: open.length ? 'look' : 'ok', items: open },
+    gold: { state: !goldRead ? 'none' : Math.abs(off) >= GOLD_SLACK ? 'look' : 'ok', off: goldRead ? off : null, self: goldRead ? self : 0, mine: goldRead ? mine : 0, when: goldRead && Math.abs(off) >= GOLD_SLACK ? goldWhen(seen[1].t, off) : null, who: names, day: seen[0]?.day || null, at: at || null },
+    game: { state: !game.length ? 'none' : game.some((x) => x.diffs.length) ? 'look' : 'ok' },
+    fixed: db.prepare("SELECT t, who, note FROM ah_events WHERE import_id = ? AND result = 'done' AND note IS NOT NULL ORDER BY seq").all(lastImport),
+  };
+}
+
+// The estimate as it stands before the log is added, kept to compare it with what the log says.
+async function rememberLikely() {
+  const all = db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' ORDER BY id DESC").all();
+  pendingSales(all);
+  const rows = all.filter((r) => !r.own);
+  ownSales.mark(rows, new Set(db.prepare('SELECT DISTINCT item_id FROM bz_live WHERE kind = 1').all().map((r) => r.item_id)));
+  ownSales.remember(rows);
+}
 async function importAhLog(text) {
   const p = parseAhLog(text);
   if (p.error) return p;
+  await rememberLikely().catch((e) => console.error(`[likely sold] ${e.message}`));
   const counted = saveStock(p.stock) + savePending(p.pending) + saveUp(p.up) + saveGold(p.gold);
   const known = db.prepare('SELECT 1 FROM ah_events WHERE uid = ?');
   const fresh = p.events.filter((e, i) => !known.get(e.uid) && p.events.findIndex((x) => x.uid === e.uid) === i).sort((a, b) => a.seq - b.seq);
@@ -1273,11 +1601,47 @@ async function importAhLog(text) {
     r.rows.forEach((x) => usedRows.add(x.id));
     return true;
   };
+  // Books what was bought, one row per piece. A character whose gold is not trading capital buys for the user: set aside,
+  // cost not counted, until it is put back or listed.
+  const bought = (e, prices, house, t) => {
+    const self = (cfg.capital || []).length > 0 && !cfg.capital.includes(e.who);
+    const rows = prices.map((price) => add({ created: t * 1000, item_id: e.item_id, item: e.name, qty: 1, buy_house: house, buy_price: price, status: self ? 'kept' : 'holding', closed: self ? Date.now() : null, note: '' }));
+    if (self) done['bought for yourself'] = (done['bought for yourself'] || 0) + rows.length; else done.bought += rows.length;
+    return rows;
+  };
+  // More is listed than the log has in the bags. Where an earlier auction of the same item is gone from the game's own list
+  // read after that, with no sale or mail to explain it, its cancel and its mail are missing: those pieces are listed again.
+  const returned = (e) => {
+    const have = rowsOf(e, ['holding']).length + rowsOf(e, ['expired', 'cancelled']).filter((r) => !r.relisted && r.closed >= p.start * 1000).length + rowsOf(e, ['kept']).filter((r) => r.buy_price != null && r.created <= e.t * 1000).length;
+    const need = e.qty - have, up = p.up.find((u) => u.who === e.who && u.house === e.house && u.at > e.t);
+    if (need <= 0 || !up || fresh.some((x) => x.who === e.who && x.seq > e.seq && (x.kind === 'S' ? x.name === e.name : 'EX'.includes(x.kind) && x.item_id === e.item_id))) return 0;
+    const not = new Set([...up.auctions, ...fresh.filter((x) => x.kind === 'C' && x.cost != null).map((x) => x.auction), ...db.prepare('SELECT auction FROM ah_pending').all().map((r) => r.auction)]);
+    const others = new Set(db.prepare("SELECT rows FROM ah_events WHERE kind = 'L' AND who <> ? AND t > ?").all(e.who, e.t - 4 * 86400).flatMap((r) => JSON.parse(r.rows || '[]')));
+    const auctions = new Map();
+    for (const r of rowsOf(e, ['listed'])) if (r.sell_house === e.house && r.auction_id && !not.has(r.auction_id) && !others.has(r.id) && (r.qty || 1) === 1 && began(r) < e.t * 1000 && ends(r) > e.t * 1000) auctions.set(r.auction_id, [...(auctions.get(r.auction_id) || []), r]);
+    let take = [...auctions.values()].flat();
+    if (take.length > need) { const fit = [...auctions.values()].filter((l) => l.length === need); take = fit.length === 1 ? fit[0] : []; }
+    take.forEach((r) => set(r, { status: 'cancelled', closed: e.t * 1000 }));
+    done.cancelled += take.length;
+    return take.length;
+  };
+  // Is this mail part of a purchase that is in the log? One purchase of stackable goods can bring several invoices, one per
+  // seller, each for a part of the units and gold, and each invoice can come in several mails.
+  const inLog = (e) => {
+    const near = (b, m) => Math.abs(m.arrived - b.t) <= 600, n = e.invoiceQty;
+    const of = (kind) => db.prepare('SELECT data, rows, result FROM ah_events WHERE who = ? AND kind = ? AND t > ?').all(e.who, kind, e.arrived - 31 * 86400).map((r) => ({ ...JSON.parse(r.data), result: r.result, booked: JSON.parse(r.rows || '[]').length })).filter((r) => r.item_id === e.item_id);
+    const buys = of('B').filter((b) => b.result !== 'open'), mails = of('W'), size = (l) => l.reduce((a, m) => a + (m.qty || 1), 0);
+    const same = mails.filter((m) => m.invoiceQty === n && m.bid === e.bid), whole = buys.filter((b) => b.qty === n && b.total === e.bid).length;
+    const before = size(same); // units of equal invoices that came already
+    if (before + e.qty <= whole * n) return { yes: true };
+    const parts = buys.filter((b) => b.qty > n && b.total > e.bid && near(b, e));
+    const others = mails.filter((m) => !m.booked && parts.some((b) => near(b, m)) && !buys.some((b) => b.qty === m.invoiceQty && b.total === m.bid));
+    return { yes: size(others) + e.qty <= size(parts), before };
+  };
   const apply = {
     B(e) {
       if (!e.total || !e.qty || e.qty > 1000) return ['open', `bought ${e.qty ?? '?'} ${e.name}, but the price is missing`];
-      const rows = share(e.total, e.qty).map((price) => add({ created: e.t * 1000, item_id: e.item_id, item: e.name, qty: 1, buy_house: e.house, buy_price: price, status: 'holding', note: '' }));
-      done.bought += e.qty;
+      const rows = bought(e, share(e.total, e.qty), e.house, e.t);
       return ['done', null, rows];
     },
     L(e) {
@@ -1285,20 +1649,30 @@ async function importAhLog(text) {
       const dep = e.charged != null ? share(e.charged, e.qty) : Array(e.qty).fill(e.fallback ?? null);
       const ids = e.auctions ? e.auctions.split(',').map(Number) : [];
       const fields = (i) => ({ status: 'listed', sell_house: e.house, list_price: e.unit, hours: e.hours, deposit: dep[i], listed_at: e.t * 1000, closed: null, seen_scan: null, auction_id: (ids.length === e.qty ? ids[i] : ids[0]) || null });
-      const rows = [];
+      const cameBack = returned(e), rows = [];
       for (const r of rowsOf(e, ['holding']).filter((r) => (r.qty || 1) === 1).slice(0, e.qty)) rows.push(set(r, fields(rows.length)));
       // then failed auctions whose item came back since the log started: the failed row keeps its lost deposit
-      for (const r of rowsOf(e, ['expired', 'cancelled']).filter((r) => !r.relisted && (r.qty || 1) === 1 && r.closed >= p.start * 1000)) {
+      const again = (own) => { for (const r of rowsOf(e, ['expired', 'cancelled']).filter((r) => !!r.own === own && !r.relisted && (r.qty || 1) === 1 && r.closed >= p.start * 1000)) {
         if (rows.length >= e.qty) break;
         set(r, { relisted: 1 });
-        rows.push(add({ created: e.t * 1000, item_id: r.item_id ?? e.item_id, item: r.item, qty: 1, buy_house: r.buy_house, buy_price: r.buy_price, note: '', ...fields(rows.length) }));
-      }
+        rows.push(add({ created: own ? r.created : e.t * 1000, own: own ? 1 : null, item_id: r.item_id ?? e.item_id, item: r.item, qty: 1, buy_house: r.buy_house, buy_price: r.buy_price, note: '', ...fields(rows.length) }));
+      } };
+      again(false);
+      // then what was set aside as bought for yourself: listing it means it is for sale after all
+      if (rows.length < e.qty) for (const r of rowsOf(e, ['kept']).filter((r) => (r.qty || 1) === 1 && r.buy_price != null && r.created <= e.t * 1000).reverse().slice(0, e.qty - rows.length)) rows.push(set(r, fields(rows.length)));
+      again(true); // last the user's own auctions that came back
       const missing = e.qty - rows.length;
-      while (rows.length < e.qty) rows.push(add({ created: e.t * 1000, item_id: e.item_id, item: e.name, qty: 1, note: 'buy price unknown', ...fields(rows.length) }));
+      // nothing bought accounts for these: the user's own again, if this item was before
+      const own = missing > 0 && rowsOf(e, TRADE_STATUS).some((r) => r.own);
+      while (rows.length < e.qty) rows.push(add({ created: e.t * 1000, item_id: e.item_id, item: e.name, qty: 1, own: own ? 1 : null, note: own ? '' : 'buy price unknown', ...fields(rows.length) }));
       done.listed += e.qty;
-      return missing ? ['open', `listed ${e.qty} ${e.name}, but ${missing === e.qty ? 'no purchase was' : missing + ' had no purchase'} in the log, so the buy price is unknown`, rows] : ['done', null, rows];
+      if (own) return ['done', `${missing} ${e.name} listed without a purchase: taken as your own, not a trade, like before`, rows];
+      return missing ? ['open', `listed ${e.qty} ${e.name}, but ${missing === e.qty ? 'no purchase was' : missing + ' had no purchase'} in the log, so the buy price is unknown`, rows] : ['done', cameBack ? `${cameBack} of them came from an auction that is no longer up in game; its cancel was not in the log` : null, rows];
     },
     C(e) {
+      // Addon 1.13 also wrote a cancel when the game took an auction down because it sold or ran out. Those have no cancel cost, a
+      // real one always has. The sale or expiry comes with its mail, and a real cancel nobody saw is found in X.
+      if (e.cost == null) return ['info', 'not a cancel: the auction sold, in full or in part, or ran out'];
       let rows = e.auction ? db.prepare("SELECT * FROM trades WHERE status = 'listed' AND auction_id = ? ORDER BY id").all(e.auction) : [];
       if (!rows.length) rows = rowsOf(e, ['listed']).filter((r) => r.sell_house === e.house && !r.auction_id && (r.list_price === e.price || r.list_price * (e.qty || 1) === e.price)).sort((a, b) => began(a) - began(b));
       const n = e.qty || 1, m = upTo(rows, n);
@@ -1326,7 +1700,13 @@ async function importAhLog(text) {
       const neutral = e.bid >= 100 ? e.cut / e.bid > 0.1 : null; // the cut tells the houses apart: 15% neutral, 5% faction
       // the game's own list of sold auctions, if it was copied in that hour, names the auction
       const named = new Set(db.prepare('SELECT auction, due FROM ah_pending WHERE who = ?').all(e.who).filter((p) => paidBy(e, p.due)).map((p) => p.auction));
-      const m = upTo(rowsOf(e, ['listed']).filter((r) => r.list_price === unit && (neutral === null || (r.sell_house === 'neutral') === neutral) && began(r) <= e.arrived * 1000 + 3600e3).sort((a, b) => named.has(b.auction_id) - named.has(a.auction_id) || began(a) - began(b) || a.id - b.id), n);
+      // an auction that is still up with all its pieces in the game's list of this log is not the one that sold
+      const left = new Map(), kept = new Map();
+      for (const u of p.up) if (u.who === e.who && u.at > e.arrived) for (const i of u.items) if (i[3]) left.set(i[3], (left.get(i[3]) || 0) + i[1]);
+      const open = rowsOf(e, ['listed']);
+      for (const r of open) if (left.has(r.auction_id)) kept.set(r.auction_id, (kept.get(r.auction_id) || 0) + (r.qty || 1));
+      const stillUp = (r) => left.has(r.auction_id) && left.get(r.auction_id) >= kept.get(r.auction_id);
+      const m = upTo(open.filter((r) => r.list_price === unit && (neutral === null || (r.sell_house === 'neutral') === neutral) && began(r) <= e.arrived * 1000 + 3600e3).sort((a, b) => named.has(b.auction_id) - named.has(a.auction_id) || stillUp(a) - stillUp(b) || began(a) - began(b) || a.id - b.id), n);
       m.rows.forEach((r) => set(r, { status: 'sold', closed: Math.max(e.arrived * 1000, began(r)) }));
       done.sold += m.q;
       const ids = m.rows.map((r) => r.id);
@@ -1343,11 +1723,42 @@ async function importAhLog(text) {
       done.expired += m.q;
       return m.q < e.qty ? ['open', `${e.qty} ${e.name} expired, but ${m.q ? `only ${m.q} matched` : 'nothing in the log matches'}`, m.rows.map((r) => r.id)] : ['done', null, m.rows.map((r) => r.id)];
     },
-    X: () => ['info', null], // the item of a cancelled auction came back; the cancel itself was logged
+    // The item of a cancelled auction came back. Normally its cancel is in the log too. Where it is missing, the auction is
+    // closed here, if only one can be meant; otherwise it would stay listed and the item's next listing would have no buy price.
+    X(e) {
+      if (e.arrived < p.start) return ['info', null];
+      const near = (t, back = 120) => t - e.arrived <= 120 && e.arrived - t <= back; // a cancel comes seconds before its mail
+      const seen = db.prepare("SELECT kind, data, rows FROM ah_events WHERE who = ? AND kind IN ('C', 'X') AND t > ?").all(e.who, e.arrived - 150).map((r) => ({ kind: r.kind, closed: JSON.parse(r.rows || '[]').length, ...JSON.parse(r.data) })).filter((r) => r.item_id === e.item_id && !(r.kind === 'C' && r.cost == null) && (r.kind === 'C' ? near(r.t, 150) : near(r.arrived)));
+      const units = (kind) => seen.filter((r) => r.kind === kind).reduce((a, r) => a + (r.qty || 1), 0);
+      // a stack comes back in several mails: all of them are looked at together
+      const later = fresh.filter((x) => x.kind === 'X' && x.who === e.who && x.item_id === e.item_id && x.seq > e.seq && near(x.arrived)).reduce((a, x) => a + (x.qty || 1), 0);
+      const lost = units('X') + (e.qty || 1) + later - units('C') - seen.filter((r) => r.kind === 'X').reduce((a, r) => a + r.closed, 0);
+      if (lost <= 0) return ['info', null];
+      // not meant: auctions the game still shows, ones cancelled later in this log, and another character's
+      const not = new Set([...p.up.filter((u) => u.who === e.who && u.at > e.arrived).flatMap((u) => u.auctions), ...fresh.filter((x) => x.kind === 'C' && x.cost != null).map((x) => x.auction)]);
+      const others = new Set(db.prepare("SELECT rows FROM ah_events WHERE kind = 'L' AND who <> ? AND t > ?").all(e.who, e.arrived - 4 * 86400).flatMap((r) => JSON.parse(r.rows || '[]')));
+      // units the game shows as sold, with the mail not collected yet: those stay listed until it is
+      const sold = new Map(), auctions = new Map(), size = (l) => l.reduce((a, r) => a + (r.qty || 1), 0);
+      for (const r of db.prepare('SELECT auction, qty FROM ah_pending').all()) sold.set(r.auction, (sold.get(r.auction) || 0) + (r.qty || 1));
+      for (const r of rowsOf(e, ['listed'])) if (r.auction_id && !not.has(r.auction_id) && !others.has(r.id) && began(r) <= e.arrived * 1000 && ends(r) > e.arrived * 1000) auctions.set(r.auction_id, [...(auctions.get(r.auction_id) || []), r]);
+      for (const [id, l] of auctions) if ((sold.get(id) || 0) >= size(l)) auctions.delete(id); // all of it sold
+      if (!auctions.size) return ['info', null];
+      let rows = [...auctions.values()].flat();
+      const over = size(rows) - lost, back = `${lost} ${e.name} came back from a cancelled auction, but the cancel was not in the log`;
+      if (over && (auctions.size > 1 || over < 0 || over > (sold.get(rows[0].auction_id) || 0))) return later ? ['info', null] : ['open', `${back}, and it is not certain which auction it was`];
+      rows = upTo(rows, lost).rows;
+      rows.forEach((r) => set(r, { status: 'cancelled', closed: Math.max(e.arrived * 1000, began(r)) }));
+      done.cancelled += lost;
+      return ['done', `${back}. Its auction was closed.`, rows.map((r) => r.id)];
+    },
     W(e) {
       if (e.arrived < p.start) return ['info', null]; // bought before the log started
-      const b = db.prepare("SELECT data FROM ah_events WHERE kind = 'B' AND t > ?").all(e.arrived - 7 * 86400).some((r) => { const d = JSON.parse(r.data); return d.item_id === e.item_id && d.total === e.bid; });
-      return b ? ['info', null] : ['open', `received ${e.qty} ${e.name} from an auction won for ${g(e.bid)}, but the purchase was not recorded (a winning bid, or bought before the log started)`];
+      const n = e.invoiceQty, l = inLog(e);
+      if (l.yes) return ['info', null];
+      if (!e.bid || !n || !e.qty || e.qty > n || n > 1000) return ['open', `received ${e.qty} ${e.name} from an auction won for ${g(e.bid)}, but the purchase was not recorded`];
+      // A winning bid, or a purchase the addon did not see: the mail itself names the price.
+      const each = share(e.bid, n), from = l.before % n, house = db.prepare("SELECT json_extract(data, '$.house') h FROM ah_events WHERE who = ? AND kind = 'B' ORDER BY seq DESC LIMIT 1").get(e.who)?.h || null;
+      return ['done', `${e.qty} ${e.name}: the purchase was not in the log, so the price is the one in the auction house's mail`, bought(e, Array.from({ length: e.qty }, (_, i) => each[(from + i) % n]), house, Math.min(e.arrived, e.t))];
     },
   };
   const now = Date.now();
@@ -1393,33 +1804,35 @@ function undoAhLog(id) {
 // ---------- recent activity ----------
 // What happened, newest first: the addon's log where it has the event, the trade log for everything entered by hand.
 // The same thing done to the same item within 10 minutes is one entry.
-function activity(days) {
+function activity(days, only) { // only: one item, with the trade rows behind each entry
   const since = Date.now() - days * 86400e3, rows = new Map(db.prepare('SELECT * FROM trades').all().map((r) => [r.id, r]));
-  const opened = new Set(), closed = new Set(), raw = [], KIND = { B: 'bought', L: 'listed', C: 'cancelled', S: 'sold', E: 'expired' };
+  const opened = new Set(), closed = new Set(), raw = [], KIND = { B: 'bought', W: 'bought', L: 'listed', C: 'cancelled', S: 'sold', E: 'expired' };
   const profit = (r) => (r.list_price != null && r.buy_price != null ? Math.round((r.list_price * (1 - (cfg.cuts[r.sell_house] ?? 0.05)) - r.buy_price) * (r.qty || 1)) : null);
   const sum = (rs, f) => rs.reduce((a, r) => { const v = f(r); return a == null || v == null ? null : a + v; }, 0);
-  for (const e of db.prepare("SELECT * FROM ah_events WHERE kind IN ('B','L','C','S','E')").all()) {
+  for (const e of db.prepare("SELECT * FROM ah_events WHERE kind IN ('B','W','L','C','S','E')").all()) {
     const d = JSON.parse(e.data), rs = JSON.parse(e.rows || '[]').map((id) => rows.get(id)).filter(Boolean), kind = KIND[e.kind], n = d.qty || 1;
-    for (const r of rs) if (e.kind === 'B' || (e.kind === 'L' && r.created === e.t * 1000)) opened.add(r.id); else if (e.kind !== 'L') closed.add(r.id);
-    if (e.result === 'info') continue; // logged by hand already: shown from the trade log
+    if (e.result === 'info' || (e.kind === 'W' && !rs.length)) continue; // logged by hand already, or the mail of a logged purchase
+    if (only && !rs.length && 'CSE'.includes(e.kind)) continue; // matches none of the trades, so it is in none of the item's figures
+    if (rs.length && rs.every((r) => r.own)) continue; // the user's own auction, no trade
+    for (const r of rs) if (e.kind === 'B' || e.kind === 'W' || (e.kind === 'L' && r.created === e.t * 1000)) opened.add(r.id); else if (e.kind !== 'L') closed.add(r.id);
     const full = rs.length > 0 && rs.reduce((a, r) => a + (r.qty || 1), 0) === n; // money is only worked out when every piece was matched
-    raw.push({ t: (e.kind === 'S' || e.kind === 'E' ? d.arrived : e.t) * 1000, kind, id: d.item_id || rs[0]?.item_id || null, item: d.name, qty: n, who: e.who, house: d.house || rs[0]?.sell_house || null,
-      total: e.kind === 'B' ? d.total : e.kind === 'S' ? d.bid : e.kind === 'L' ? d.unit * n : full ? sum(rs, (r) => r.list_price * (r.qty || 1)) : null,
-      profit: e.kind === 'S' && full ? sum(rs, profit) : null, deposit: e.kind === 'L' ? d.charged : (e.kind === 'E' || e.kind === 'C') && full ? sum(rs, (r) => r.deposit) : null, hours: d.hours || null, open: e.result === 'open' && e.kind !== 'L' });
+    raw.push({ t: (e.kind === 'S' || e.kind === 'E' ? d.arrived : e.t) * 1000, kind, id: d.item_id || rs[0]?.item_id || null, item: d.name, qty: n, who: e.who, house: d.house || (e.kind === 'W' ? rs[0].buy_house : rs[0]?.sell_house) || null,
+      total: e.kind === 'B' ? d.total : e.kind === 'W' ? sum(rs, (r) => r.buy_price) : e.kind === 'S' ? d.bid : e.kind === 'L' ? d.unit * n : full ? sum(rs, (r) => r.list_price * (r.qty || 1)) : null,
+      profit: e.kind === 'S' && full ? sum(rs, profit) : null, deposit: e.kind === 'L' ? d.charged : (e.kind === 'E' || e.kind === 'C') && full ? sum(rs, (r) => r.deposit) : null, hours: d.hours || null, open: e.result === 'open' && e.kind !== 'L', ...(only ? { rows: rs.map((r) => r.id) } : {}) });
   }
   for (const r of rows.values()) {
-    if (r.status === 'ignored') continue; // never bought or sold through the log
-    const q = r.qty || 1, x = { id: r.item_id, item: r.item, qty: q, who: null, hours: null, profit: null, deposit: null, hand: true };
-    if (!opened.has(r.id)) {
-      if (r.status === 'holding' || !r.list_price) raw.push({ ...x, t: r.created, kind: 'bought', house: r.buy_house, total: r.buy_price == null ? null : r.buy_price * q });
+    if (r.status === 'ignored' || r.own) continue; // never bought or sold through the log
+    const q = r.qty || 1, x = { id: r.item_id, item: r.item, qty: q, who: null, hours: null, profit: null, deposit: null, hand: true, ...(only ? { rows: [r.id] } : {}) };
+    if (!opened.has(r.id) && !(r.sell_house === 'vendor' && r.created === r.closed)) { // a failed auction sold to a vendor: its purchase is on the first row
+      if (r.sell_house === 'vendor' || r.status === 'holding' || !r.list_price) raw.push({ ...x, t: r.created, kind: 'bought', house: r.buy_house, total: r.buy_price == null ? null : r.buy_price * q });
       else raw.push({ ...x, t: r.created, kind: 'listed', house: r.sell_house, total: r.list_price * q, deposit: r.deposit, hours: r.hours });
     }
-    if (r.closed && !closed.has(r.id) && KIND_CLOSED.has(r.status)) raw.push({ ...x, t: r.closed, kind: r.status, house: r.sell_house, total: r.list_price == null ? null : r.list_price * q, profit: r.status === 'sold' ? profit(r) : null, deposit: r.status === 'sold' ? null : r.deposit });
+    if ((r.closed || only) && !closed.has(r.id) && KIND_CLOSED.has(r.status)) raw.push({ ...x, t: r.closed || r.created, noDate: !r.closed, kind: r.status, house: r.sell_house, total: r.list_price == null ? null : r.list_price * q, profit: r.status === 'sold' ? profit(r) : null, deposit: r.status === 'sold' ? null : r.deposit });
   }
   const out = [], last = new Map(), add = (a, b) => (a == null || b == null ? null : a + b);
-  for (const e of raw.filter((x) => x.t >= since).sort((a, b) => b.t - a.t)) {
+  for (const e of raw.filter((x) => x.t >= since && (!only || x.id === only)).sort((a, b) => b.t - a.t)) {
     const k = [e.kind, e.id || e.item, e.house, e.who, e.kind === 'bought' ? '' : e.total / e.qty, e.open, e.hours].join('|'), g = last.get(k);
-    if (g && g.from - e.t <= 600e3) { g.from = e.t; g.qty += e.qty; for (const f of ['total', 'profit', 'deposit']) g[f] = add(g[f], e[f]); } else { const n = { ...e, from: e.t }; out.push(n); last.set(k, n); }
+    if (g && g.from - e.t <= 600e3) { g.from = e.t; g.qty += e.qty; if (only) g.rows = [...g.rows, ...e.rows]; for (const f of ['total', 'profit', 'deposit']) g[f] = add(g[f], e[f]); } else { const n = { ...e, from: e.t }; out.push(n); last.set(k, n); }
   }
   return out;
 }
@@ -1461,7 +1874,7 @@ function watchRows(id, useLive) { // useLive only for what the page shows, never
 // An item taken off the list by hand (cfg.unwatched) stays off until none of its auctions is up any more.
 async function watchListed() {
   const listed = new Map();
-  for (const t of db.prepare("SELECT DISTINCT item_id, item FROM trades WHERE status = 'listed'").all()) {
+  for (const t of db.prepare("SELECT DISTINCT item_id, item FROM trades WHERE status = 'listed' AND own IS NOT 1").all()) {
     const id = t.item_id || db.prepare('SELECT id FROM items WHERE name = ?').get(t.item)?.id;
     if (id) listed.set(id, t.item);
   }
@@ -1517,8 +1930,10 @@ async function pollOnce() {
   const stamp = await scanStamp().catch(() => null);
   lastPollError = null;
   await watchListed().catch((e) => console.error(`[watch] ${e.message}`));
-  for (const w of cfg.watch) {
-    await fetchWatch(w);
+  const list = [...cfg.watch];
+  let next = 0;
+  await Promise.all(Array.from({ length: 4 }, async () => { while (next < list.length) await fetchWatch(list[next++]); })); // four at a time, the list can be long
+  for (const w of list) {
     for (const r of watchRows(w.id)) {
       const k = `${w.id}:${r.region}:${r.set}`;
       const stamp = `${r.buy?.scanned}:${r.sell?.scanned}`;
@@ -1867,7 +2282,8 @@ async function marketNow() {
   }
   return out;
 }
-const itemLimit = () => purse(db.prepare('SELECT * FROM trades').all()).limit;
+const itemLimit = () => purse(db.prepare(`SELECT * FROM trades WHERE ${NOT_OWN}`).all()).limit;
+const ownSales = require('./likely.js')(db); // what most likely sold, by the hourly scans
 const similar = require('./similar.js')({ db, getCfg: () => cfg, saveCfg, bzToken, market: marketNow, vendorMap, itemLimit });
 
 // ---------- http ----------
@@ -1917,9 +2333,9 @@ async function sendIcon(res, id) {
   res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'public, max-age=2592000, immutable' });
   res.end(fs.readFileSync(file));
 }
-const send = (res, code, body, type = 'application/json') => {
+const send = (res, code, body, type = 'application/json', ready = false) => { // ready: body is JSON text already
   res.writeHead(code, { 'Content-Type': type + '; charset=utf-8', 'Cache-Control': 'no-store' });
-  res.end(type === 'application/json' ? JSON.stringify(body) : body);
+  res.end(type === 'application/json' && !ready ? JSON.stringify(body) : body);
 };
 const readBody = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) => (d += c)); req.on('end', () => { try { ok(JSON.parse(d || '{}')); } catch { ok({}); } }); });
 const FACTIONS = ['alliance', 'horde', 'neutral'];
@@ -1988,14 +2404,15 @@ const server = http.createServer(async (req, res) => {
       const b = await readBody(req);
       if (b.resolve) { db.prepare("UPDATE ah_events SET result = 'settled' WHERE uid = ? AND result = 'open'").run(String(b.resolve)); return send(res, 200, { ok: true }); }
       const r = b.undo ? undoAhLog(+b.undo) : await importAhLog(b.text);
+      if (!r.error && !b.undo) db.prepare('INSERT OR REPLACE INTO ah_checked VALUES(1, ?)').run(Date.now());
       return send(res, r.error ? 400 : 200, r);
     }
     if (u.pathname === '/api/ahlog') return send(res, 200, { // open events, or all of them with ?all=1
       events: db.prepare(`SELECT * FROM ah_events ${q.get('all') ? '' : "WHERE result = 'open'"} ORDER BY t DESC, seq DESC LIMIT 1000`).all().map((r) => ({ ...r, data: JSON.parse(r.data), rows: JSON.parse(r.rows) })),
       imports: db.prepare('SELECT id, t, log_start, undone FROM ah_imports ORDER BY id DESC LIMIT 20').all(),
     });
-    if (u.pathname === '/api/activity') return send(res, 200, { list: activity(14) });
-    if (u.pathname === '/api/trades' && req.method === 'GET') return send(res, 200, await listTrades());
+    if (u.pathname === '/api/activity') return send(res, 200, { list: +q.get('id') ? activity(3650, +q.get('id')) : activity(14) });
+    if (u.pathname === '/api/trades' && req.method === 'GET') return send(res, 200, await tradesText(), 'application/json', true);
     if (u.pathname === '/api/pricelist') { // lowest price now of every traded and watched item on both houses, for the downloads
       const ids = [...new Set([...cfg.watch.map((w) => w.id), ...db.prepare('SELECT DISTINCT item_id FROM trades WHERE item_id IS NOT NULL').all().map((r) => r.item_id)])], houses = {};
       for (const f of new Set([cfg.buy, cfg.sell])) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houses[f] = Object.fromEntries(ids.map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
@@ -2006,6 +2423,7 @@ const server = http.createServer(async (req, res) => {
       const v = await vendorInfo(id, name).catch(() => ({ price: null, src: null }));
       return send(res, 200, { vendor: v.price, src: v.src, rate: depositRate(house, hours), deposit: await depositFor(id, house, hours, name) });
     }
+    if (u.pathname === '/api/fees') return send(res, 200, await listFees(+q.get('id') || null, ''));
     if (u.pathname === '/api/gold' && req.method === 'POST') { // gold put in or taken out, for the Portfolio section
       const b = await readBody(req), a = b.add;
       if (a) {
@@ -2014,6 +2432,20 @@ const server = http.createServer(async (req, res) => {
         db.prepare('INSERT INTO gold_moves(t, amount, note) VALUES(?, ?, ?)').run(t, a.amount, String(a.note ?? '').trim().slice(0, 100));
         shiftGold(t, a.amount);
       }
+      if (b.due) {
+        if (!Number.isSafeInteger(b.due.amount) || b.due.amount <= 0 || b.due.amount > 1e11) return send(res, 400, { error: 'Type an amount of gold.' });
+        db.prepare('INSERT INTO gold_due(t, amount, note) VALUES(?, ?, ?)').run(Date.now(), b.due.amount, String(b.due.note ?? '').trim().slice(0, 100));
+      }
+      const due = Number.isInteger(b.paid) && db.prepare('SELECT * FROM gold_due WHERE id = ?').get(b.paid);
+      const paid = due ? b.amount ?? due.amount : 0; // all of it, or a part: the rest stays to pay
+      if (due && (!Number.isSafeInteger(paid) || paid <= 0 || paid > due.amount)) return send(res, 400, { error: 'Type an amount up to what is still to pay.' });
+      if (due) { // paid now: from here on it is gold taken out
+        const t = Date.now();
+        db.prepare('INSERT INTO gold_moves(t, amount, note) VALUES(?, ?, ?)').run(t, -paid, due.note ? `${due.note}, paid` : '');
+        shiftGold(t, -paid);
+      }
+      if (due && paid < due.amount) db.prepare('UPDATE gold_due SET amount = amount - ? WHERE id = ?').run(paid, due.id);
+      else if (due || Number.isInteger(b.dueDelete)) db.prepare('DELETE FROM gold_due WHERE id = ?').run(due ? due.id : b.dueDelete);
       const gone = Number.isInteger(b.delete) && db.prepare('SELECT * FROM gold_moves WHERE id = ?').get(b.delete);
       if (gone) { db.prepare('DELETE FROM gold_moves WHERE id = ?').run(gone.id); shiftGold(gone.t, -gone.amount); }
       if (Array.isArray(b.capital)) { // the characters whose gold is the trading capital
@@ -2083,17 +2515,28 @@ const server = http.createServer(async (req, res) => {
       if (b.bulk) { // mark the oldest N live auctions of one item (at one price, if given) as sold or failed in one go
         const t = cleanTrade(b.bulk, true), n = Math.max(1, Math.min(500, Math.round(+b.bulk.count) || 0));
         if (!t.item || !['sold', 'expired', 'cancelled'].includes(t.status)) return send(res, 400, { error: 'An item and an outcome are needed.' });
-        const live = db.prepare(`SELECT id FROM trades WHERE status = 'listed' AND item = ? ${t.list_price != null ? 'AND list_price = ?' : ''} ORDER BY created, id LIMIT ?`)
+        const live = db.prepare(`SELECT id FROM trades WHERE status = 'listed' AND ${NOT_OWN} AND item = ? ${t.list_price != null ? 'AND list_price = ?' : ''} ORDER BY created, id LIMIT ?`)
           .all(...[t.item, ...(t.list_price != null ? [t.list_price] : []), n]);
         const up = db.prepare('UPDATE trades SET status = ?, closed = ? WHERE id = ?');
         for (const r of live) up.run(t.status, Date.now(), r.id);
       }
+      if (b.vendorSale) { try { vendorSale(b.vendorSale); } catch (e) { return send(res, 400, { error: e.message }); } }
+      if (Array.isArray(b.undoVendorSale)) undoVendorSale(b.undoVendorSale);
       if (b.keep) keepItem(b.keep);
-      if (Number.isInteger(b.unkeep)) unkeepItem(b.unkeep);
+      if (Array.isArray(b.own)) markOwn(b.own, true);
+      if (Array.isArray(b.disown)) markOwn(b.disown, false);
+      if (b.adoptOwn) { try { adoptOwn(b.adoptOwn); } catch (e) { return send(res, 400, { error: e.message }); } }
+      if (b.own || b.disown || b.adoptOwn) settleGold();
+      for (const id of Array.isArray(b.unkeep) ? b.unkeep.slice(0, 10000) : [b.unkeep]) if (Number.isInteger(id)) unkeepItem(id);
       if (Number.isInteger(b.delete)) db.prepare('DELETE FROM trades WHERE id = ?').run(b.delete);
       tradesRev++;
       watchListed().catch((e) => console.error(`[watch] ${e.message}`)); // in the background, the answer does not wait for prices
       return send(res, 200, await listTrades());
+    }
+    if (u.pathname === '/api/recipes') return send(res, 200, await recipeList());
+    if (u.pathname === '/api/craftprices') {
+      const ids = [...new Set((q.get('ids') || '').split(',').map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, 250);
+      return send(res, 200, await craftPrices(ids));
     }
     if (u.pathname === '/api/crafts') {
       const prof = q.get('profession') || 'tailoring';
@@ -2108,15 +2551,31 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/hours') { const id = +q.get('id'); return send(res, 200, id ? await hoursOne(id) : await hoursAll()); }
     if (u.pathname === '/api/book') {
       const id = +q.get('id');
-      const out = { cut: cfg.cuts[cfg.sell] ?? 0.05, houses: [] };
+      const out = { name: await itemName(id), cut: cfg.cuts[cfg.sell] ?? 0.05, houses: [] };
       for (const f of [cfg.buy, cfg.sell]) out.houses.push({ faction: f, ...bzDepth((await homeHk(f)).hk, id) });
       return send(res, 200, out);
+    }
+    if (u.pathname === '/api/quality') { // 0 poor, 1 common, 2 uncommon, 3 rare, 4 epic, 5 legendary, for the colour of item names; Blizzard's item data wins over the price list
+      const Q = ['poor', 'common', 'uncommon', 'rare', 'epic', 'legendary'], by = new Map();
+      for (const f of new Set([cfg.buy, cfg.sell])) { const h = await houseItems(cfg.home.region, cfg.home.set, f).catch(() => null); for (const i of h?.items.values() || []) if (i.q >= 0 && i.q <= 5) by.set(i.id, i.q); }
+      for (const t of ['item_facts', 'item_info']) { try { for (const r of db.prepare(`SELECT id, quality FROM ${t}`).all()) { const q = Q.indexOf(String(r.quality || '').toLowerCase()); if (q >= 0) by.set(r.id, q); } } catch { /* this table is made on first use */ } }
+      const out = {}; for (const [id, q] of by) (out[q] ||= []).push(id);
+      return send(res, 200, out);
+    }
+    if (u.pathname === '/api/categories') { // the game's own class and type of every item, for the category filter: { 'Armor>Leather': [ids] }
+      const by = new Map(), out = {};
+      for (const t of ['item_info', 'item_facts']) { try { for (const r of db.prepare(`SELECT id, cls, sub FROM ${t} WHERE cls <> ''`).all()) by.set(r.id, r.sub && r.sub !== r.cls ? r.cls + '>' + r.sub : r.cls); } catch { /* this table is made on first use */ } }
+      for (const [id, k] of by) (out[k] ||= []).push(id);
+      // items not described yet are asked from Blizzard in the background, once each
+      const ids = [...new Set([...cfg.watch.map((w) => w.id), ...db.prepare('SELECT DISTINCT item_id id FROM trades WHERE item_id IS NOT NULL').all().map((r) => r.id), ...db.prepare('SELECT id FROM items').all().map((r) => r.id)])];
+      if (bz) similar.describe(ids);
+      return send(res, 200, { cats: out, left: bz ? ids.filter((id) => !by.has(id)).length : 0 });
     }
     if (u.pathname === '/api/search') {
       const term = (q.get('q') || '').trim().slice(0, 60);
       if (term.length < 2) return send(res, 200, { items: [] });
       const j = await cached(`search:${term.toLowerCase()}`, 10 * 60e3, () => api(`/search?q=${encodeURIComponent(term)}&limit=12`));
-      return send(res, 200, { items: (j.items || []).map((i) => ({ id: i.id, name: i.name })) });
+      return send(res, 200, { items: (j.items || []).map((i) => ({ id: i.id, name: i.name, q: i.q ?? i.quality })) });
     }
     if (u.pathname === '/api/watch/history') return send(res, 200, await watchHistory(+q.get('id'), q.get('region'), q.get('set')));
     if (u.pathname === '/api/bookhistory') return send(res, 200, await bookHistory(+q.get('id')));
@@ -2139,6 +2598,11 @@ const server = http.createServer(async (req, res) => {
       if (sell !== 'best' && sell !== cfg.buy && sell !== cfg.sell) return send(res, 400, { error: 'bad house' });
       return send(res, 200, await deals(sell, Math.max(0, +q.get('minNet') || 0), Math.max(0, +q.get('minSpd') || 0)));
     }
+    if (u.pathname === '/api/lows') { // items at their lowest price in ?days= days on one house
+      const house = q.get('house') || cfg.buy;
+      if (house !== cfg.buy && house !== cfg.sell) return send(res, 400, { error: 'bad house' });
+      return send(res, 200, await lows(house, Math.max(1, Math.min(90, Math.round(+q.get('days')) || 7))));
+    }
     if (u.pathname === '/api/similar') return send(res, 200, req.method === 'POST' ? similar.answer(await readBody(req)) : await similar.list()); // more like your picks: similar.js
     if (u.pathname === '/api/scan') {
       const buy = q.get('buy') || cfg.buy, sell = q.get('sell') || cfg.sell;
@@ -2155,9 +2619,9 @@ const server = http.createServer(async (req, res) => {
       if (b.itemLimit === null) delete cfg.itemLimit; else if (Number.isInteger(b.itemLimit) && b.itemLimit > 0) cfg.itemLimit = b.itemLimit; // most gold to have in one item, in copper
       if (b.cuts) for (const f of FACTIONS) { const v = +b.cuts[f]; if (v >= 0 && v < 1) cfg.cuts[f] = v; }
       if (b.addWatch && Number.isInteger(b.addWatch.id)) { // newest pick goes to the top
-        const isNew = !cfg.watch.some((w) => w.id === b.addWatch.id);
+        const name = (await itemName(b.addWatch.id, b.addWatch.name)).slice(0, 80), isNew = !cfg.watch.some((w) => w.id === b.addWatch.id);
         cfg.unwatched = (cfg.unwatched || []).filter((id) => id !== b.addWatch.id);
-        cfg.watch = [{ id: b.addWatch.id, name: String(b.addWatch.name || b.addWatch.id).slice(0, 80) }, ...cfg.watch.filter((w) => w.id !== b.addWatch.id)];
+        cfg.watch = [{ id: b.addWatch.id, name }, ...cfg.watch.filter((w) => w.id !== b.addWatch.id)];
         saveCfg();
         if (isNew) await pollWatch().catch(() => {});
       }

@@ -126,9 +126,9 @@ module.exports = ({ db, getCfg, saveCfg, bzToken, market, vendorMap, itemLimit }
   function yours() {
     const cfg = getCfg(), m = new Map(), at = (id, name) => m.get(id) || m.set(id, { id, name, sold: 0, fail: 0, profit: 0 }).get(id);
     for (const w of cfg.watch) at(w.id, w.name);
-    for (const t of db.prepare('SELECT item_id, item, qty, status, list_price, buy_price, sell_house, deposit FROM trades WHERE item_id IS NOT NULL').all()) {
+    for (const t of db.prepare('SELECT item_id, item, qty, status, list_price, buy_price, sell_house, deposit FROM trades WHERE item_id IS NOT NULL AND own IS NOT 1').all()) {
       const p = at(t.item_id, t.item), k = t.qty || 1;
-      if (t.status === 'sold') { p.sold += k; p.profit += net(t); } else if (failedOne(t)) { p.fail += k; p.profit -= t.deposit || 0; }
+      if (t.status === 'sold') { if (t.sell_house !== 'vendor') p.sold += k; if (t.buy_price != null) p.profit += net(t); } else if (failedOne(t)) { p.fail += k; p.profit -= t.deposit || 0; }
     }
     const good = [], bad = [];
     for (const p of m.values()) {
@@ -143,15 +143,16 @@ module.exports = ({ db, getCfg, saveCfg, bzToken, market, vendorMap, itemLimit }
   // ---- tests ----
   // What came of a test so far, from the trade log alone.
   function progress(test) {
-    const rows = db.prepare('SELECT * FROM trades WHERE item_id = ? AND created >= ? ORDER BY created').all(test.id, test.started), now = Date.now();
+    const rows = db.prepare('SELECT * FROM trades WHERE item_id = ? AND created >= ? AND own IS NOT 1 ORDER BY created').all(test.id, test.started), now = Date.now();
     const r = { sold: 0, open: 0, profit: 0, hours: 0 }, up = [];
     let lastSale = 0;
     for (const t of rows) {
       const k = t.qty || 1;
-      if (t.status === 'sold') { r.sold += k; r.profit += net(t); lastSale = Math.max(lastSale, t.closed || 0); }
+      if (t.status === 'sold' && t.sell_house === 'vendor') r.profit += net(t);
+      else if (t.status === 'sold') { r.sold += k; r.profit += net(t); lastSale = Math.max(lastSale, t.closed || 0); }
       else if (failedOne(t)) { r.profit -= t.deposit || 0; if (!t.relisted) r.open += k; }
       else if (t.status !== 'kept') r.open += k;
-      if (t.status !== 'holding' && t.status !== 'kept' && t.list_price) up.push([t.listed_at || t.created, Math.min(t.closed || now, (t.listed_at || t.created) + (t.hours || 24) * 36e5)]);
+      if (t.status !== 'holding' && t.status !== 'kept' && t.sell_house !== 'vendor' && t.list_price) up.push([t.listed_at || t.created, Math.min(t.closed || now, (t.listed_at || t.created) + (t.hours || 24) * 36e5)]);
     }
     let end = lastSale; // hours with at least one of them on sale since the last sale, overlaps counted once
     for (const [a, b] of up.sort((x, y) => x[0] - y[0])) { const s = Math.max(a, end); if (b > s) { r.hours += (b - s) / 36e5; end = b; } }
@@ -234,6 +235,6 @@ module.exports = ({ db, getCfg, saveCfg, bzToken, market, vendorMap, itemLimit }
     }
     return { ok: true };
   }
-  return { list, answer, running };
+  return { list, answer, running, describe: fillFacts };
 };
 Object.assign(module.exports, { rank, features });

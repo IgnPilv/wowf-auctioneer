@@ -4,7 +4,7 @@
 // Settings and data of a profile: profiles/<id>/. Which character belongs to which profile: profiles/profiles.json.
 const http = require('http'), net = require('net'), os = require('os'), zlib = require('zlib'), fs = require('fs'), path = require('path');
 const { spawn } = require('child_process');
-const worklist = require('./worklist.js');
+const worklist = require('./worklist.js'), savedFile = require('./saved-file.js');
 const DIR = path.join(__dirname, 'profiles'), FILE = path.join(DIR, 'profiles.json'), CFG = path.join(__dirname, 'config.json');
 const PROFILES = {
   pve: { name: 'PvE Horde', color: '#2f6fb3' },
@@ -72,7 +72,7 @@ let routing = Promise.resolve();
 const routeLog = (text) => (routing = routing.catch(() => {}).then(() => routeNow(text))); // one log at a time
 async function routeNow(text) {
   const m = /^WFA1;(\d{9,11});(.*);END(\d+)$/.exec(String(text || '').replace(/[\r\n]+/g, '').trim());
-  if (!m) return { error: 'That is not a complete log from the addon. Press Export in game and copy it again.' };
+  if (!m) return { error: 'That is not a complete log from the addon. Press Export to clipboard in game and copy it again.' };
   const by = new Map(), lines = m[2].split(';');
   if (lines.length !== +m[3]) return { error: 'The log is not complete. Copy it again from the addon.' };
   for (const l of lines) {
@@ -106,6 +106,15 @@ async function routeScan(text) {
   if (OFF[id]) return { error: offMsg(who) };
   return { ...await call(id, '/api/live', { text }), who, profile: id };
 }
+
+// ---- what "Export to file" saved in game, when the game is on this computer: saved-file.js ----
+// With a single profile there is nothing to ask: new characters belong to it.
+const only = (route) => async (text) => {
+  let r = await route(text);
+  if (r.needs && IDS.length === 1) { for (const c of r.needs) meta.chars[c] = FIRST; save(); r = await route(text); }
+  return r;
+};
+const file = savedFile({ folder: first.gameFolder, routeLog: only(routeLog), routeScan: only(routeScan), known: (c) => Object.hasOwn(meta.chars, c), done: (meta.files ||= {}), save });
 
 // ---- figures of every profile side by side (worked out like the header of the page) ----
 async function totals() {
@@ -176,13 +185,15 @@ async function handle(req, res) {
   try {
     if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/desk')) return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk.html'), 'utf8').replace("'pve',api=", () => `'${FIRST}',api=`), 'text/html'); // the workstation
     if (u.pathname === '/old') { const p = u.searchParams.get('profile'); return send(res, 200, page(p === 'all' || Object.hasOwn(PROFILES, p) ? p : FIRST).replaceAll('/?profile=', '/old?profile='), 'text/html'); }
+    if (req.method === 'GET' && u.pathname === '/desk-craft.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-craft.js'), 'utf8'), 'text/javascript');
+    if (req.method === 'GET' && u.pathname === '/desk-file.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-file.js'), 'utf8'), 'text/javascript');
+    if (req.method === 'GET' && u.pathname === '/profiles/savedfile') return send(res, 200, file.status());
     if (req.method === 'GET' && u.pathname === '/desk-more.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-more.js'), 'utf8'), 'text/javascript');
     if (u.pathname === '/profiles/activity') return send(res, 200, await allActivity());
     if (u.pathname === '/profiles/totals') return send(res, 200, await totals());
-    if (req.method === 'GET' && /^\/profiles\/worklist(\.lua|\.txt)?$/.test(u.pathname)) { // what to do in game, for the addon: worklist.js
-      const list = await worklist.make(IDS, PROFILES, meta.chars, call);
-      return u.pathname.endsWith('.lua') ? send(res, 200, worklist.lua(list), 'text/plain') : u.pathname.endsWith('.txt') ? send(res, 200, worklist.text(list), 'text/plain') : send(res, 200, list);
-    }
+    if (req.method === 'GET' && u.pathname === '/profiles/buys') return send(res, 200, await worklist.make(IDS, PROFILES, meta.chars, call)); // how many to buy, for the page: worklist.js
+    // the watched items for the addon's price scan, for a program that puts them in its Inbox.lua; pasting them by hand works too
+    if (req.method === 'GET' && u.pathname === '/profiles/worklist.lua') return send(res, 200, worklist.lua(await worklist.make(IDS, PROFILES, meta.chars, call)), 'text/plain');
     if (req.method === 'POST' && u.pathname === '/profiles/ahlog') return send(res, 200, await routeLog((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/live') return send(res, 200, await routeScan((await readBody(req)).text));
     if (req.method === 'POST' && u.pathname === '/profiles/assign') { // { character: profile, or null to forget it }

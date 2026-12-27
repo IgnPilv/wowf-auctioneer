@@ -1,9 +1,7 @@
 'use strict';
-// The work list for the addon: what the desk page calls signals (Collect, Reprice, List, Buy, Stop), with everything
-// needed to act on one in game: which house to buy on and up to what price, where to list and at what price.
-// The rules are the ones of the desk page (desk.html: build, sig, buyable). Change them there and here together.
-// Nothing here acts in the game. The list is only shown by the addon, and reaches it only if something outside this
-// project carries it there (see README, "Work list in game").
+// What each signal of the desk page (Collect, Reprice, List, Buy, Stop) comes to: how many, and at what price. The page takes
+// the buys from here, cut to the free gold and the limit for one item. The rules are the ones of the desk page (desk.html:
+// build, sig, buyable). Change them there and here together.
 
 const ORDER = { Collect: 0, Reprice: 1, List: 2, Buy: 3, Stop: 4 };
 const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0);
@@ -22,8 +20,8 @@ function rows(S, T, F) {
     const x = at(t.item_id, t.item), k = t.qty || 1, f = t.status === 'expired' || t.status === 'cancelled';
     if (t.buy_price != null) x.paid = t.buy_price;
     if (t.hours) x.hours = t.hours; // the length this item was last listed for
-    if (t.status === 'sold') x.sold += k;
-    else if (t.pending) continue;
+    if (t.status === 'sold') { if (t.sell_house !== 'vendor') x.sold += k; }
+    else if (t.pending) { x.pend = (x.pend || 0) + k; continue; } // sold, gold on its way
     else {
       if (f) x.fail += k;
       if (t.status === 'listed') {
@@ -71,12 +69,16 @@ function signal(x, c, cut, F) {
   if (no && !nl) return { action: 'Collect', qty: no, sellHouse: x.over[0].sell_house || c.sell, value: x.over.reduce((a, t) => a + (t.list_price || 0) * (t.qty || 1), 0), note: `${no} auction${no > 1 ? 's' : ''} ran out. Collect the mail.` };
   if (nl) {
     const under = low != null && low < mine, p = low - 1, gain = L.reduce((a, t) => a + (net(p) - (t.buy_price || 0)) * (t.qty || 1), 0), dep = L.reduce((a, t) => a + (t.deposit || 0), 0);
-    if (!x.sold && x.fail >= 20) return { action: 'Stop', qty: nl, sellHouse: hs, yours: mine, value: x.live.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0), note: `None sold in ${x.fail} tries. Sell what is left and buy no more.` };
+    if (!x.sold && !x.pend && x.fail >= 20) return { action: 'Stop', qty: nl, sellHouse: hs, yours: mine, value: x.live.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0), note: `None sold in ${x.fail} tries. Sell what is left and buy no more.` };
     if (under && gain > 0 && dep <= gain / 3) return { action: 'Reprice', qty: units(L), sellHouse: hs, yours: mine, lowest: low, sellAt: p, each: Math.round(gain / units(L)), cost: dep, value: gain - dep, note: 'Undercut. Cancel and list again just under the lowest.' };
+    if (nb) { // others are on auction already: list these at the same price, or just under a cheaper one
+      const paid = x.bag[0].buy_price || 0, tgt = under ? p : mine;
+      if (net(tgt) > paid) return { action: 'List', qty: nb, sellHouse: hs, yours: mine, sellAt: tgt, lowest: low, each: Math.round(net(tgt) - paid), value: (net(tgt) - paid) * nb, note: 'In your bags, while others are on auction.' };
+    }
     return null; // hold: nothing to do
   }
   if (nb) {
-    const floor = (x.bag[0].buy_price || 0) / (1 - cut(c.sell)), stop = !x.sold && x.fail >= 20, tgt = x.s != null && x.s - 1 > floor ? x.s - 1 : null;
+    const floor = (x.bag[0].buy_price || 0) / (1 - cut(c.sell)), stop = !x.sold && !x.pend && x.fail >= 20, tgt = x.s != null && x.s - 1 > floor ? x.s - 1 : null;
     const each = x.s != null ? Math.round(x.s * (1 - cut(c.sell)) - (x.bag[0].buy_price || 0)) : null;
     if (stop) return { action: 'Stop', qty: nb, sellHouse: c.sell, sellAt: tgt, value: 0, note: `In your bags. None sold in ${x.fail} tries, so buy no more.` };
     if (tgt) return { action: 'List', qty: nb, sellHouse: c.sell, sellAt: tgt, lowest: x.s, each, value: Math.max(0, each || 0) * nb, note: 'In your bags. List just under the lowest.' };
@@ -100,33 +102,18 @@ async function make(ids, profiles, chars, get) {
       const [S, T, F] = await Promise.all([get(id, '/api/state'), get(id, '/api/trades'), get(id, '/api/flow')]);
       if (!S?.cfg || !T?.trades) continue;
       const pricesAt = {}; for (const a of S.ages || []) pricesAt[a.faction] = Math.max(a.prices || 0, a.liveAt || 0) || null;
-      lists.push({ profile: profiles[id].name, id, buy: S.cfg.buy, sell: S.cfg.sell, chars: Object.keys(chars).filter((c) => chars[c] === id), pricesAt, ...((r) => ({ rows: r, left: r.left }))(rows(S, T, F)) });
+      lists.push({ profile: profiles[id].name, id, buy: S.cfg.buy, sell: S.cfg.sell, chars: Object.keys(chars).filter((c) => chars[c] === id), pricesAt, watched: (S.watch || []).map((w) => ({ id: w.id, name: w.name })), ...((r) => ({ rows: r, left: r.left }))(rows(S, T, F)) });
     } catch { /* a profile that is still starting has no list yet */ }
   }
   return { v: 1, made: Math.floor(Date.now() / 1000), lists };
 }
 
-// The same list as a Lua file for the addon (WoWFItemChecker/Inbox.lua). Only numbers, plain strings and tables.
+// The watched items as a Lua file for the addon (WoWFItemChecker/Inbox.lua): its price scan looks them up.
 function lua(list) {
   const str = (s) => '"' + String(s).replace(/[\u0000-\u001f]/g, ' ').replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-  const val = (v) => v == null ? 'nil' : typeof v === 'number' ? (Number.isFinite(v) ? String(Math.round(v)) : 'nil') : Array.isArray(v) ? '{ ' + v.map(val).join(', ') + ' }'
-    : typeof v === 'object' ? '{ ' + Object.entries(v).filter(([, x]) => x != null).map(([k, x]) => `[${str(k)}] = ${val(x)}`).join(', ') + ' }' : str(v);
-  const L = (l) => `  { profile = ${str(l.profile)}, buy = ${str(l.buy)}, sell = ${str(l.sell)}, chars = ${val(l.chars)}, pricesAt = ${val(l.pricesAt)}, rows = {\n`
-    + l.rows.map((r) => '    ' + val({ ...r, value: undefined, test: undefined })).join(',\n') + (l.rows.length ? '\n' : '') + '  } }';
-  return '-- The work list from the WoWF Auctioneer page. This file is replaced from outside the game; do not edit it.\n'
+  const L = (l) => `  { profile = ${str(l.profile)}, chars = { ${l.chars.map(str).join(', ')} }, watched = { ${l.watched.map((w) => `{ id = ${Math.round(w.id)}, name = ${str(w.name)} }`).join(', ')} }, rows = {} }`;
+  return '-- The watched items from the WoWF Auctioneer page. This file is replaced from outside the game; do not edit it.\n'
     + `WoWFItemCheckerInbox = { v = ${list.v}, made = ${list.made}, lists = {\n${list.lists.map(L).join(',\n')}\n} }\n`;
 }
 
-// The same list as one line of text, to paste into the addon by hand (Copy work list on the page):
-// WFW1;<made>;L~<profile>~<buy house>~<sell house>~<characters>~<house=time of its prices,...>;<row>;...;END<count>
-// row: <action>~<id>~<number>~<buy house>~<lowest there>~<buy up to>~<sell house>~<yours>~<lowest>~<list at>~<profit each>~<cost>~<hours>~<name>~<note>
-function text(list) {
-  const c = (s) => String(s ?? '').replace(/[;~|,\r\n]/g, ' '), n = (v) => v == null || !Number.isFinite(+v) ? '' : String(Math.round(v)), out = [];
-  for (const l of list.lists) {
-    out.push(['L', c(l.profile), c(l.buy), c(l.sell), l.chars.map(c).join(','), Object.entries(l.pricesAt).filter(([, t]) => t).map(([h, t]) => `${c(h)}=${n(t)}`).join(',')].join('~'));
-    for (const r of l.rows) out.push([c(r.action), n(r.id), n(r.qty), c(r.buyHouse), n(r.buyNow), n(r.buyMax), c(r.sellHouse), n(r.yours), n(r.lowest), n(r.sellAt), n(r.each), n(r.cost), n(r.hours), String(r.name ?? '').replace(/[;~|\r\n]/g, ' '), String(r.note ?? '').replace(/[;~|\r\n]/g, ' ')].join('~'));
-  }
-  return `WFW1;${list.made};${out.join(';')};END${out.length}`;
-}
-
-module.exports = { rows, make, lua, text };
+module.exports = { rows, make, lua };
