@@ -1610,7 +1610,8 @@ async function importAhLog(text) {
     return rows;
   };
   // More is listed than the log has in the bags. Where an earlier auction of the same item is gone from the game's own list
-  // read after that, with no sale or mail to explain it, its cancel and its mail are missing: those pieces are listed again.
+  // read after that, with no sale or mail to explain it, its mail is missing: those pieces are listed again. An auction whose
+  // time was up has run out, any other was cancelled.
   const returned = (e) => {
     const have = rowsOf(e, ['holding']).length + rowsOf(e, ['expired', 'cancelled']).filter((r) => !r.relisted && r.closed >= p.start * 1000).length + rowsOf(e, ['kept']).filter((r) => r.buy_price != null && r.created <= e.t * 1000).length;
     const need = e.qty - have, up = p.up.find((u) => u.who === e.who && u.house === e.house && u.at > e.t);
@@ -1618,11 +1619,14 @@ async function importAhLog(text) {
     const not = new Set([...up.auctions, ...fresh.filter((x) => x.kind === 'C' && x.cost != null).map((x) => x.auction), ...db.prepare('SELECT auction FROM ah_pending').all().map((r) => r.auction)]);
     const others = new Set(db.prepare("SELECT rows FROM ah_events WHERE kind = 'L' AND who <> ? AND t > ?").all(e.who, e.t - 4 * 86400).flatMap((r) => JSON.parse(r.rows || '[]')));
     const auctions = new Map();
-    for (const r of rowsOf(e, ['listed'])) if (r.sell_house === e.house && r.auction_id && !not.has(r.auction_id) && !others.has(r.id) && (r.qty || 1) === 1 && began(r) < e.t * 1000 && ends(r) > e.t * 1000) auctions.set(r.auction_id, [...(auctions.get(r.auction_id) || []), r]);
+    for (const r of rowsOf(e, ['listed'])) if (r.sell_house === e.house && r.auction_id && !not.has(r.auction_id) && !others.has(r.id) && (r.qty || 1) === 1 && began(r) < e.t * 1000) auctions.set(r.auction_id, [...(auctions.get(r.auction_id) || []), r]);
     let take = [...auctions.values()].flat();
     if (take.length > need) { const fit = [...auctions.values()].filter((l) => l.length === need); take = fit.length === 1 ? fit[0] : []; }
-    take.forEach((r) => set(r, { status: 'cancelled', closed: e.t * 1000 }));
-    done.cancelled += take.length;
+    for (const r of take) {
+      const over = ends(r) <= e.t * 1000;
+      set(r, { status: over ? 'expired' : 'cancelled', closed: over ? Math.max(ends(r), p.start * 1000) : e.t * 1000 });
+      done[over ? 'expired' : 'cancelled']++;
+    }
     return take.length;
   };
   // Is this mail part of a purchase that is in the log? One purchase of stackable goods can bring several invoices, one per
@@ -1667,7 +1671,7 @@ async function importAhLog(text) {
       while (rows.length < e.qty) rows.push(add({ created: e.t * 1000, item_id: e.item_id, item: e.name, qty: 1, own: own ? 1 : null, note: own ? '' : 'buy price unknown', ...fields(rows.length) }));
       done.listed += e.qty;
       if (own) return ['done', `${missing} ${e.name} listed without a purchase: taken as your own, not a trade, like before`, rows];
-      return missing ? ['open', `listed ${e.qty} ${e.name}, but ${missing === e.qty ? 'no purchase was' : missing + ' had no purchase'} in the log, so the buy price is unknown`, rows] : ['done', cameBack ? `${cameBack} of them came from an auction that is no longer up in game; its cancel was not in the log` : null, rows];
+      return missing ? ['open', `listed ${e.qty} ${e.name}, but ${missing === e.qty ? 'no purchase was' : missing + ' had no purchase'} in the log, so the buy price is unknown`, rows] : ['done', cameBack ? `${cameBack} of them came from an auction that is no longer up in game; its expiry or cancel was not in the log` : null, rows];
     },
     C(e) {
       // Addon 1.13 also wrote a cancel when the game took an auction down because it sold or ran out. Those have no cancel cost, a
