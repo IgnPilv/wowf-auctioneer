@@ -39,9 +39,12 @@ Pick an item to see its price chart, order book, your own auctions and a calcula
 out from past prices, not a promise: check the price in game before you buy.
 
 Every list can be filtered by **tag**, such as Winner, Fast or Stop buying, and by the game's own **item category**, such as
-Armor › Leather. Both work together with the search box and stay on when you open another tab, until you press **Clear**.
+Armor › Leather. Tick as many of each as you like: a list then shows the items that have any of the ticked tags and any of
+the ticked categories. Both work together with the search box and stay on when you open another tab, until you press **Clear**.
 You give an item its tag yourself, after picking it. The categories come from Blizzard's item data, so they need the free
 [Blizzard developer account](#blizzard-developer-account), and the first time they take a few minutes to appear.
+
+![The market list with three categories ticked](docs/screenshots/filters.png)
 
 The circles at the top left show how old the prices of each auction house are: green under 15 minutes, amber up to 75,
 red after that. Click them for details.
@@ -94,7 +97,8 @@ figure at the top for the details, day by day. Note gold you put in or take out,
 
 After every export the page checks its books: does every item have a buy price, does every line of the log belong to a
 trade, and does your gold fit your trades. It tells you what does not add up. Between exports it estimates from the hourly
-prices which of your auctions have **likely sold**. That stays an estimate until you collect the mail.
+prices which of your auctions have **likely sold** since the last scan. That stays an estimate until you collect the mail.
+The window of a day's profit also shows what is still to come from auctions that sold but are not paid out yet.
 
 The **More** menu also has what is in your bags, and downloads of your trades and gold for a spreadsheet.
 
@@ -430,6 +434,8 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | `saved-file.js`, `desk-file.js` | Finds the game and reads [Export to file](#how-data-gets-from-the-game-to-the-page), and shows it on the page |
 | `desk-craft.js` | Craft cost |
 | `likely.js` | Estimates which of your auctions have sold |
+| `returned.js` | Matches items you cancelled and listed again when the log missed it |
+| `money-colors.js` | Colors gold, silver and copper like the game |
 | `index.html` | The old page, at `/old` |
 | `worklist.js` | How many to buy, and up to what price |
 | `similar.js` | [Finds new items](#find-new-items-and-plan-your-buys) that resemble your picks, and follows the test buys |
