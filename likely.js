@@ -34,6 +34,8 @@ CREATE TABLE IF NOT EXISTS likely_said(at INTEGER, auction_id INTEGER, item_id I
     const steps = new Map(), inGame = new Map();
     for (const s of db.prepare('SELECT * FROM own_track ORDER BY id, scan').all()) if (groups.has(s.id)) (steps.get(s.id) || steps.set(s.id, []).get(s.id)).push(s);
     for (const u of db.prepare('SELECT t, items FROM ah_up').all()) for (const i of JSON.parse(u.items)) if (i[3]) inGame.set(i[3], { t: u.t, n: i[1] });
+    // once the character emptied the mailbox after the scan, the log knows better: sold ones are in it, the rest came back
+    const mail = new Map(db.prepare("SELECT who, MAX(t) t FROM ah_events WHERE kind IN ('S', 'E', 'X') GROUP BY who").all().map((e) => [e.who, e.t])), any = Math.max(0, ...mail.values());
     for (const [id, g] of groups) {
       const all = steps.get(id);
       if (!all) continue;
@@ -59,6 +61,7 @@ CREATE TABLE IF NOT EXISTS likely_said(at INTEGER, auction_id INTEGER, item_id I
         if (u.length < n) break;
         i += n;
         if (u.some((x) => !x.kind)) continue;
+        if ((r.who ? mail.get(r.who) || 0 : any) > Math.max(...u.map((x) => x.at))) continue;
         r.likely = u.every((x) => x.kind === 'sure') ? 'sure' : 'maybe';
         r.likelyAt = Math.max(...u.map((x) => x.at));
       }

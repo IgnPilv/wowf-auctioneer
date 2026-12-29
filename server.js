@@ -1556,6 +1556,7 @@ function books(rows, game) {
 // The estimate as it stands before the log is added, kept to compare it with what the log says.
 async function rememberLikely() {
   const all = db.prepare("SELECT * FROM trades WHERE status IS NOT 'kept' AND status IS NOT 'ignored' ORDER BY id DESC").all();
+  nameOwners(all);
   pendingSales(all);
   const rows = all.filter((r) => !r.own);
   ownSales.mark(rows, new Set(db.prepare('SELECT DISTINCT item_id FROM bz_live WHERE kind = 1').all().map((r) => r.item_id)));
@@ -1776,6 +1777,13 @@ async function importAhLog(text) {
       if (e.kind === 'S' || e.kind === 'E') (rows || []).forEach((id) => usedRows.add(id));
       if (result === 'open') open.push({ uid: e.uid, t: e.t, who: e.who, note });
       ins.run(e.uid, e.seq, e.t, e.who, e.kind, JSON.stringify(e), importId, result, note ?? null, JSON.stringify(rows || []));
+    }
+    // pieces that were cancelled and listed again without the log noticing: see returned.js
+    for (const x of cameBackUnseen(db, set)) {
+      console.log(`[ah log] ${x.closed} ${x.item}: auctions closed that had come back unseen`);
+      if (!x.whole) continue; // everything about this item is settled, its open lines too
+      db.prepare("UPDATE ah_events SET result = 'settled' WHERE result = 'open' AND kind IN ('L', 'C', 'X') AND json_extract(data, '$.name') = ?").run(x.item);
+      for (let i = open.length; i--;) if (open[i].note.includes(` ${x.item}`)) open.splice(i, 1);
     }
     const after = Object.fromEntries([...Object.keys(changed), ...inserted].map((id) => [id, tradeRow(+id)]));
     db.prepare('UPDATE ah_imports SET changed = ?, inserted = ?, after = ? WHERE id = ?').run(JSON.stringify(changed), JSON.stringify(inserted), JSON.stringify(after), importId);
@@ -2287,6 +2295,7 @@ async function marketNow() {
   return out;
 }
 const itemLimit = () => purse(db.prepare(`SELECT * FROM trades WHERE ${NOT_OWN}`).all()).limit;
+const cameBackUnseen = require('./returned.js');
 const ownSales = require('./likely.js')(db); // what most likely sold, by the hourly scans
 const similar = require('./similar.js')({ db, getCfg: () => cfg, saveCfg, bzToken, market: marketNow, vendorMap, itemLimit });
 

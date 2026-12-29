@@ -164,7 +164,7 @@ const readBody = (req) => new Promise((ok) => { let d = ''; req.on('data', (c) =
 function page(id) {
   const file = (f) => fs.readFileSync(path.join(__dirname, f), 'utf8');
   const info = JSON.stringify({ current: id, first: FIRST, profiles: Object.fromEntries(IDS.map((k) => [k, { name: PROFILES[k].name, color: PROFILES[k].color }])) });
-  const head = `<script>window.AUCTIONEER=${info}</script><script>${file('client.js')}</script>`;
+  const head = `<script>window.AUCTIONEER=${info}</script><script>${file('client.js')}</script><script src="/money-colors.js"></script>`;
   if (id === 'all') return file('all.html').replace('<!--profiles-->', () => head).replace('/*activity*/', () => file('index.html').split('// <activity>')[1].split('// </activity>')[0].replace(/^.*/, ''));
   return file('index.html').replace('<title>AH margin monitor</title>', () => `<title>${PROFILES[id].name}: AH margin monitor</title>${head}`);
 }
@@ -185,6 +185,7 @@ async function handle(req, res) {
   try {
     if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/desk')) return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk.html'), 'utf8').replace("'pve',api=", () => `'${FIRST}',api=`), 'text/html'); // the workstation
     if (u.pathname === '/old') { const p = u.searchParams.get('profile'); return send(res, 200, page(p === 'all' || Object.hasOwn(PROFILES, p) ? p : FIRST).replaceAll('/?profile=', '/old?profile='), 'text/html'); }
+    if (req.method === 'GET' && u.pathname === '/money-colors.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'money-colors.js'), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && u.pathname === '/desk-craft.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-craft.js'), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && u.pathname === '/desk-file.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-file.js'), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && u.pathname === '/profiles/savedfile') return send(res, 200, file.status());
