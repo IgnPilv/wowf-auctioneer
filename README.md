@@ -22,9 +22,13 @@ The trades and the character in these pictures are made up. The prices are real:
 
 ### Everything on one screen
 
-![The main page: items with their signals, a price chart, the order book and a trade calculator](docs/screenshots/workstation.png)
+![The main page: profit and gold on the left, items with their signals in the middle, the open item on the right](docs/screenshots/workstation.png)
 
-The list on the left shows your items with a signal for each:
+On the left is today's profit with a bar for each day, your gold, and below it what happened lately. Click a bar or a figure
+to see what makes it up. In the middle are the lists: **My items**, **Market**, **New lows** and **Buy out and relist**.
+On the right is the item you picked.
+
+**My items** shows a signal for each item:
 
 | Signal | Meaning |
 |---|---|
@@ -35,8 +39,10 @@ The list on the left shows your items with a signal for each:
 | **Stop** | Buy no more of it for now. |
 | **Hold** | Nothing to do. |
 
-Pick an item to see its price chart, order book, your own auctions and a calculator for a trade. Signals are advice worked
-out from past prices, not a promise: check the price in game before you buy.
+**Positions** shows what you have on auction or in your bags, and **All** adds the items you only watch.
+
+Pick an item to see its price chart, fees, order book and your own trades with it. The button with the other faction's name
+adds that auction house's price to the chart and the lists. Signals are advice worked out from past prices, not a promise: check the price in game before you buy.
 
 Every list can be filtered by **tag**, such as Winner, Fast or Stop buying, and by the game's own **item category**, such as
 Armor › Leather. Tick as many of each as you like: a list then shows the items that have any of the ticked tags and any of
@@ -46,13 +52,14 @@ You give an item its tag yourself, after picking it. The categories come from Bl
 
 ![The market list with three categories ticked](docs/screenshots/filters.png)
 
-The circles at the top left show how old the prices of each auction house are: green under 15 minutes, amber up to 75,
+The circles at the top show how old the prices of each auction house are: green under 15 minutes, amber up to 75,
 red after that. Click them for details.
 
 ### Best hours to buy and sell
 
-**Best hours** shows for each item when it is usually cheapest and dearest, and is worked out again after every hourly
-scan. It needs at least four full days of prices, and it tells you when no hour stands out.
+**Best hours**, a button above **My items**, shows for each item when it is usually cheapest and dearest. It is worked out
+again after every hourly scan and needs at least four full days of prices. Each item is tested against chance, so it tells
+you when no hour really stands out. **Hour and weekday** shows when the whole market spends the most.
 
 ![Best hours for each item, with charts by hour](docs/screenshots/best-hours.png)
 
@@ -61,7 +68,8 @@ scan. It needs at least four full days of prices, and it tells you when no hour 
 **Market** compares every item on both houses and ranks the ones that stay profitable, not only the ones that look good
 right now. It takes off the deposits you would lose on failed auctions, and marks down items that never sell.
 **New lows** lists items at their lowest price in a week, or in as many days as you choose.
-**Buy out and relist** finds items cheap enough to buy up completely.
+**Buy out and relist** finds items cheap enough to buy up completely. Search for any other item there to see why it does not
+qualify.
 
 ![The market list, ranked by how reliably items can be flipped](docs/screenshots/market.png)
 
@@ -91,7 +99,7 @@ Item names have a **Wowhead** link, so you can look an item up before you buy it
 ### Follow your gold
 
 See what your trading gold has grown to, how much is free to invest, what is on sale and what is still on its way. Click a
-figure at the top for the details, day by day. Note gold you put in or take out, so it never looks like profit or loss.
+figure for the details, day by day. Note gold you put in or take out, so it never looks like profit or loss.
 
 ![Your gold: what it is worth, where it is and each day's result](docs/screenshots/gold.png)
 
@@ -113,9 +121,10 @@ Each profile has its own realm type, faction, watchlist and trades. Switch betwe
 
 ### On your phone
 
-The same page fits a phone screen. See [how to open it there](#use-it-from-your-phone-or-another-computer).
+On a phone the page has its own layout: your profit and gold first, then the lists, and each item on its own screen. See
+[how to open it there](#use-it-from-your-phone-or-another-computer).
 
-<img src="docs/screenshots/phone.png" alt="The page on a phone" width="260">
+<img src="docs/screenshots/phone.png" alt="Home on a phone: profit by day and your gold" width="260"> <img src="docs/screenshots/phone-list.png" alt="Your items on a phone" width="260"> <img src="docs/screenshots/phone-item.png" alt="One item on a phone" width="260">
 
 The earlier version of the page is still there under **Old page**, at `/old`.
 
@@ -127,7 +136,7 @@ The earlier version of the page is still there under **Old page**, at `/old`.
 |---|---|
 | Computer | Windows, macOS or Linux. A small always-on machine is ideal, because prices are only collected while the app runs. |
 | Software | [Node.js](https://nodejs.org) **22.13 or newer** (the LTS version is fine). Check yours with `node --version`. |
-| Memory and disk | About 700 MB of memory with all four profiles, less if you turn some off. Plan for 2 GB of disk; price history is kept for 14 days. |
+| Memory and disk | About 700 MB of memory with all four profiles, less if you turn some off. Plan for 2 GB of disk; hourly prices are kept for 14 days, and a short summary of each day for good. |
 | Internet | Access to umbralmarket.com, and to battle.net and blizzard.com for the Blizzard feed. |
 | Game region | EU or US, any realm type. |
 | Recommended | A free [Blizzard developer client](#blizzard-developer-account), for the order book and sales per day. |
@@ -390,8 +399,16 @@ newer addon.
 
 ## Backing up and moving
 
-Everything of yours is in `config.json` and the `profiles` folder. Stop the app and copy both. To move to another
-computer, install the app there and put both in its folder before starting it. Run only one copy at a time, or your
+The app backs up your trades, gold and settings by itself, at most once an hour, in `profiles/<name>/backups`. That helps
+against mistakes, not against a broken disk, so also keep a copy somewhere else. Your Blizzard secret is not in these
+files. To put one back, stop the app and run this in its folder, with the name of the profile and the file:
+
+```
+node history.js restore profiles/pve/backups/<file>.db.gz profiles/pve/data/prices.db
+```
+
+Everything of yours is in `config.json` and the `profiles` folder. To copy the whole app, stop it and copy both. To move to
+another computer, install the app there and put both in its folder before starting it. Run only one copy at a time, or your
 trade logs drift apart.
 
 Do not share these two: they hold your trades and your Blizzard secret. Git ignores them.
@@ -432,7 +449,9 @@ Do not share these two: they hold your trades and your Blizzard secret. Git igno
 | `gateway.js`, `client.js`, `all.html` | What you start: the page with all profiles |
 | `server.js`, `desk.html`, `desk-more.js`, `hours.js` | One profile: the main page and its best hours |
 | `saved-file.js`, `desk-file.js` | Finds the game and reads [Export to file](#how-data-gets-from-the-game-to-the-page), and shows it on the page |
+| `desk-wide.js`, `desk-wide.css`, `desk-phone.js` | The layouts for computers and phones |
 | `desk-craft.js` | Craft cost |
+| `history.js` | Daily summaries of prices and sales, and the automatic backup |
 | `likely.js` | Estimates which of your auctions have sold |
 | `returned.js` | Matches items you cancelled and listed again when the log missed it |
 | `money-colors.js` | Colors gold, silver and copper like the game |
