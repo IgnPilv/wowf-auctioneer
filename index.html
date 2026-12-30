@@ -1803,7 +1803,7 @@ function listHolding(i) {
 }
 // Another house: the cut follows by itself; the deposit is worked out again only where the two houses charge different rates.
 async function setHouse(ids, house) {
-  const up = (id) => { const t = tradeData.trades.find((x) => x.id === id), h = t.hours || 24, a = rateFor(t.sell_house, h), b = rateFor(house, h); return { update: { id, sell_house: house, ...(t.vendor != null && a !== b ? { deposit: Math.max(1, Math.round(t.vendor * b)) } : {}) } }; };
+  const up = (id) => { const t = tradeData.trades.find((x) => x.id === id), h = t.hours || 24, gear = (x) => (x === 'neutral' && tradeData.gear?.includes(t.item_id) ? 5 : 1), a = rateFor(t.sell_house, h) * gear(t.sell_house), b = rateFor(house, h) * gear(house); return { update: { id, sell_house: house, ...(t.vendor != null && a !== b ? { deposit: Math.max(1, Math.round(t.vendor * b)) } : {}) } }; };
   const all = ids.map(up), last = all.pop();
   for (const body of all) await fetch('/api/trades', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   await tradePost(last);

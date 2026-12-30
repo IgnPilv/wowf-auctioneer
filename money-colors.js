@@ -22,7 +22,7 @@
     const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
     for (let n; (n = walk.nextNode());) {
       const s = n.data;
-      if (s.length < 2 || !/\d[gsc]/.test(s) || n.parentElement.closest(SKIP)) continue;
+      if (s.length < 2 || !/\d[gsc]/.test(s) || n.parentElement.closest(SKIP) || n.parentElement.classList.contains('dn')) continue; // a loss stays red
       if (n.parentElement.localName === 'text') { chart.push(n); continue; }
       for (const a of s.matchAll(AMOUNT)) for (const p of a[0].matchAll(PART)) {
         const from = a.index + p.index;

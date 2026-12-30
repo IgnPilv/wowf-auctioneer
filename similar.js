@@ -124,16 +124,17 @@ module.exports = ({ db, getCfg, saveCfg, bzToken, market, vendorMap, itemLimit }
   const failedOne = (t) => t.status === 'expired' || t.status === 'cancelled';
   // your picks and how each went
   function yours() {
-    const cfg = getCfg(), m = new Map(), at = (id, name) => m.get(id) || m.set(id, { id, name, sold: 0, fail: 0, profit: 0 }).get(id);
+    const cfg = getCfg(), m = new Map(), at = (id, name) => m.get(id) || m.set(id, { id, name, sold: 0, fail: 0, profit: 0, fa: new Set() }).get(id);
     for (const w of cfg.watch) at(w.id, w.name);
-    for (const t of db.prepare('SELECT item_id, item, qty, status, list_price, buy_price, sell_house, deposit FROM trades WHERE item_id IS NOT NULL AND own IS NOT 1').all()) {
+    for (const t of db.prepare('SELECT item_id, item, qty, status, list_price, buy_price, sell_house, deposit, auction_id, closed FROM trades WHERE item_id IS NOT NULL AND own IS NOT 1').all()) {
       const p = at(t.item_id, t.item), k = t.qty || 1;
-      if (t.status === 'sold') { if (t.sell_house !== 'vendor') p.sold += k; if (t.buy_price != null) p.profit += net(t); } else if (failedOne(t)) { p.fail += k; p.profit -= t.deposit || 0; }
+      if (t.status === 'sold') { if (t.sell_house !== 'vendor') p.sold += k; if (t.buy_price != null) p.profit += net(t); } else if (failedOne(t)) { p.fail += k; p.profit -= t.deposit || 0; p.fa.add(t.auction_id || 'h' + t.closed); }
     }
+    for (const p of m.values()) { p.tries = p.fa.size; delete p.fa; }
     const good = [], bad = [];
     for (const p of m.values()) {
       const tag = cfg.tags?.[p.id];
-      if (tag === 'stop' || (!p.sold && p.fail >= 20) || (p.profit < 0 && p.sold + p.fail >= 10)) bad.push({ ...p, w: 1 });
+      if (tag === 'stop' || (!p.sold && p.tries >= 10) || (p.profit < 0 && p.sold + p.fail >= 10)) bad.push({ ...p, w: 1 });
       else if (p.sold && p.profit > 0) good.push({ ...p, w: Math.max(tag === 'winner' ? 2 : 0, Math.min(3, 2 * Math.log10(1 + p.profit / 1e4))) });
       else if (tag === 'winner') good.push({ ...p, w: 1 });
     }

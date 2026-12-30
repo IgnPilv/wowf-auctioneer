@@ -4,13 +4,13 @@
 // build, sig, buyable). Change them there and here together.
 
 const ORDER = { Collect: 0, Reprice: 1, List: 2, Buy: 3, Stop: 4 };
-const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0);
+const units = (a) => a.reduce((n, t) => n + (t.qty || 1), 0), avgB = (a) => (a.length ? a.reduce((n, t) => n + (t.buy_price || 0) * (t.qty || 1), 0) / units(a) : 0);
 
 // S: /api/state, T: /api/trades, F: /api/flow of one profile. Returns the rows of that profile.
 function rows(S, T, F) {
   const c = S.cfg, m = new Map(), now = Date.now(), flow = new Map(Object.entries(F || {}).map(([k, v]) => [+k, v]));
   const cut = (h) => T.cuts?.[h] ?? 0.05, ends = (t) => (t.listed_at || t.created) + (t.hours || 24) * 36e5;
-  const at = (id, n) => m.get(id) || m.set(id, { id, n, live: [], over: [], bag: [], sold: 0, fail: 0, paid: null, h: null, s: null, spd: null, hours: null }).get(id);
+  const at = (id, n) => m.get(id) || m.set(id, { id, n, live: [], over: [], bag: [], sold: 0, fail: 0, fa: new Set(), last: null, h: null, s: null, spd: null, hours: null }).get(id);
   for (const w of S.watch || []) {
     const r = (w.rows || []).find((r) => r.region === c.home.region && r.set === c.home.set) || {}, x = at(w.id, w.name);
     x.h = r.buy?.minp ?? null; x.s = r.sell?.minp ?? null; x.spd = r.tsm?.sold_per_day ?? null; x.tag = c.tags?.[w.id] || '';
@@ -18,12 +18,12 @@ function rows(S, T, F) {
   for (const t of T.trades || []) {
     if (!t.item_id) continue;
     const x = at(t.item_id, t.item), k = t.qty || 1, f = t.status === 'expired' || t.status === 'cancelled';
-    if (t.buy_price != null) x.paid = t.buy_price;
-    if (t.hours) x.hours = t.hours; // the length this item was last listed for
+    if (t.buy_price != null && !(x.lt >= t.created)) { x.lt = t.created; x.last = t.buy_price; } // the newest purchase
+    if (t.hours && !(x.ht >= (t.listed_at || t.created))) { x.ht = t.listed_at || t.created; x.hours = t.hours; } // the length this item was last listed for
     if (t.status === 'sold') { if (t.sell_house !== 'vendor') x.sold += k; }
     else if (t.pending) { x.pend = (x.pend || 0) + k; continue; } // sold, gold on its way
     else {
-      if (f) x.fail += k;
+      if (f) { x.fail += k; x.fa.add(t.auction_id || 'h' + t.closed); }
       if (t.status === 'listed') {
         (ends(t) < now ? x.over : x.live).push(t);
         if (t.sell_house === c.sell && x.s == null) x.s = t.sellLow;
@@ -62,6 +62,7 @@ function afford(out, purse, tied) {
 }
 
 function signal(x, c, cut, F) {
+  const tries = x.fa.size, dud = !x.sold && !x.pend && tries >= 10; // auctions, not pieces
   const nl = units(x.live), nb = units(x.bag), no = units(x.over), win = x.sold + x.fail ? x.sold / (x.sold + x.fail) : null;
   const mine = x.live.length ? Math.min(...x.live.map((t) => t.list_price)) : null, L = x.live.filter((t) => t.list_price === mine), t = L[0];
   const hs = t ? t.sell_house : c.sell, low = t ? t.sellLow ?? x.s : x.s, net = (p) => p * (1 - cut(hs));
@@ -69,26 +70,26 @@ function signal(x, c, cut, F) {
   if (no && !nl) return { action: 'Collect', qty: no, sellHouse: x.over[0].sell_house || c.sell, value: x.over.reduce((a, t) => a + (t.list_price || 0) * (t.qty || 1), 0), note: `${no} auction${no > 1 ? 's' : ''} ran out. Collect the mail.` };
   if (nl) {
     const under = low != null && low < mine, p = low - 1, gain = L.reduce((a, t) => a + (net(p) - (t.buy_price || 0)) * (t.qty || 1), 0), dep = L.reduce((a, t) => a + (t.deposit || 0), 0);
-    if (!x.sold && !x.pend && x.fail >= 20) return { action: 'Stop', qty: nl, sellHouse: hs, yours: mine, value: x.live.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0), note: `None sold in ${x.fail} tries. Sell what is left and buy no more.` };
+    if (dud) return { action: 'Stop', qty: nl, sellHouse: hs, yours: mine, value: x.live.reduce((a, t) => a + (t.buy_price || 0) * (t.qty || 1), 0), note: `None sold in ${tries} auctions. Sell what is left and buy no more.` };
     if (under && gain > 0 && dep <= gain / 3) return { action: 'Reprice', qty: units(L), sellHouse: hs, yours: mine, lowest: low, sellAt: p, each: Math.round(gain / units(L)), cost: dep, value: gain - dep, note: 'Undercut. Cancel and list again just under the lowest.' };
     if (nb) { // others are on auction already: list these at the same price, or just under a cheaper one
-      const paid = x.bag[0].buy_price || 0, tgt = under ? p : mine;
+      const paid = avgB(x.bag), tgt = under ? p : mine;
       if (net(tgt) > paid) return { action: 'List', qty: nb, sellHouse: hs, yours: mine, sellAt: tgt, lowest: low, each: Math.round(net(tgt) - paid), value: (net(tgt) - paid) * nb, note: 'In your bags, while others are on auction.' };
     }
     return null; // hold: nothing to do
   }
   if (nb) {
-    const floor = (x.bag[0].buy_price || 0) / (1 - cut(c.sell)), stop = !x.sold && !x.pend && x.fail >= 20, tgt = x.s != null && x.s - 1 > floor ? x.s - 1 : null;
-    const each = x.s != null ? Math.round(x.s * (1 - cut(c.sell)) - (x.bag[0].buy_price || 0)) : null;
-    if (stop) return { action: 'Stop', qty: nb, sellHouse: c.sell, sellAt: tgt, value: 0, note: `In your bags. None sold in ${x.fail} tries, so buy no more.` };
+    const floor = (avgB(x.bag)) / (1 - cut(c.sell)), stop = dud, tgt = x.s != null && x.s - 1 > floor ? x.s - 1 : null;
+    const each = x.s != null ? Math.round(x.s * (1 - cut(c.sell)) - (avgB(x.bag))) : null;
+    if (stop) return { action: 'Stop', qty: nb, sellHouse: c.sell, sellAt: tgt, value: 0, note: `In your bags. None sold in ${tries} auctions, so buy no more.` };
     if (tgt) return { action: 'List', qty: nb, sellHouse: c.sell, sellAt: tgt, lowest: x.s, each, value: Math.max(0, each || 0) * nb, note: 'In your bags. List just under the lowest.' };
     return null; // the market is below the floor: wait
   }
-  if (!(flip > 0) || x.tag === 'stop' || (x.fail >= 20 && win < 0.05) || !(x.sold > 0 || (x.spd || 0) >= 1 || x.test)) return null;
+  if (!(flip > 0) || x.tag === 'stop' || (!x.sold && tries >= 6) || (tries >= 10 && win < 0.05) || !(x.sold > 0 || (x.spd ?? F?.soldDay ?? 0) >= 1 || x.test)) return null;
   if (!F || !(F.soldDay >= 0.3) || !F.avgSold) return null; // hardly any sales seen on the sell house
   const k = 1 - cut(c.sell), p = Math.min(x.s, F.avgSold), edge = p * k - x.h, buyMax = p * k / 1.15;
   if (edge <= 0 || buyMax < x.h) return null; // too thin
-  if (x.sold && x.paid && x.h > x.paid * 1.5) return null; // the price jumped since the last buy
+  if (x.sold && x.last && x.h > x.last * 1.5) return null; // the price jumped since the last buy
   if (x.test && !x.test.left) return null;
   const qty = x.test ? x.test.left : Math.min(5, Math.max(1, Math.ceil(F.soldDay * 0.3)));
   return { action: 'Buy', qty, buyHouse: c.buy, buyNow: x.h, buyMax: Math.floor(buyMax), sellHouse: c.sell, sellAt: Math.round(p), each: Math.round(edge), value: edge * qty, ...(x.test ? { test: 1 } : {}), note: `${x.test ? 'Test buy. ' : ''}Sells about ${F.soldDay.toFixed(1)} a day on ${c.sell}.` };

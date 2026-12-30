@@ -32,15 +32,29 @@ const DEFAULTS = {
 };
 const TAGS = ['winner', 'fast', 'slow', 'stop', 'experimental', 'guide'];
 let cfg = { ...DEFAULTS };
-try { cfg = { ...DEFAULTS, ...JSON.parse(fs.readFileSync(CFG_FILE, 'utf8')) }; } catch { /* first run */ }
+const readCfg = (f) => ({ ...DEFAULTS, ...JSON.parse(fs.readFileSync(f, 'utf8')) });
+try { cfg = readCfg(CFG_FILE); } catch (e) {
+  if (e.code !== 'ENOENT') { // there, but not readable: never save the defaults over it
+    try { cfg = readCfg(CFG_FILE + '.bak'); fs.copyFileSync(CFG_FILE, CFG_FILE + '.broken'); console.error('[settings] config.json is damaged (kept as config.json.broken); using the copy of the last good one'); }
+    catch { console.error(`[settings] ${CFG_FILE} is damaged and there is no good copy. Repair it or put a backup back; nothing was changed.`); process.exit(1); }
+  } // else the first run
+}
 cfg.cuts = { ...cfg.cuts, vendor: 0 }; // sell_house 'vendor' = sold to a vendor: no cut, and not an auction in the sales figures
 // Open pages ask /api/version every few seconds and load again only what changed. BOOT keeps the counters unique across restarts.
 const BOOT = Date.now().toString(36);
 let cfgRev = 0, tradesRev = 0;
-const saveCfg = () => { cfgRev++; fs.writeFileSync(CFG_FILE, JSON.stringify(cfg, null, 2)); };
+// Written to a new file and then moved into place, so a crash in between leaves the old settings; a second copy is kept beside it.
+const saveCfg = () => {
+  cfgRev++;
+  const fd = fs.openSync(CFG_FILE + '.new', 'w', 0o600);
+  try { fs.writeFileSync(fd, JSON.stringify(cfg, null, 2)); fs.fsyncSync(fd); } finally { fs.closeSync(fd); }
+  fs.renameSync(CFG_FILE + '.new', CFG_FILE); fs.copyFileSync(CFG_FILE, CFG_FILE + '.bak');
+};
 saveCfg();
 
 // ---------- database (data/prices.db) ----------
+// Every request to another server gives up after a while; one that hangs would stop all collecting.
+const fetchFor = (seconds, url, o) => fetch(url, { ...o, signal: AbortSignal.timeout(seconds * 1000) });
 const { DatabaseSync } = require('node:sqlite');
 const db = new DatabaseSync(path.join(DATA, 'prices.db'));
 db.exec(`PRAGMA journal_mode=WAL;
@@ -115,11 +129,25 @@ function cached(key, ttlMs, fn) {
   return p;
 }
 async function api(p) {
-  const r = await fetch(API + p, { headers: { 'User-Agent': UA } });
+  const r = await fetchFor(60, API + p, { headers: { 'User-Agent': UA } });
   if (!r.ok) throw new Error(`price API answered ${r.status} for ${p}`);
   return r.json();
 }
-const houses = (region) => cached(`houses:${region}`, 5 * 60e3, () => api(`/houses?region=${region}`));
+// Which house has which number hardly changes: while the price service does not answer, the last answer is used, so Blizzard's
+// feed is still collected and the page still opens.
+const houses = (region) => cached(`houses:${region}`, 5 * 60e3, async () => {
+  const f = path.join(DATA, `houses-${region}.json`);
+  try {
+    const j = await api(`/houses?region=${region}`);
+    if (!j.sets?.length) throw new Error('the price service sent an empty list of houses');
+    fs.writeFileSync(f + '.new', JSON.stringify(j)); fs.renameSync(f + '.new', f);
+    return j;
+  } catch (e) {
+    let j; try { j = JSON.parse(fs.readFileSync(f, 'utf8')); } catch { throw e; }
+    lastPollError = `price service: ${e.message}`; console.error(`[prices] ${e.message}: using the last list of houses`);
+    return j;
+  }
+});
 
 async function setInfo(region, set) {
   const s = (await houses(region)).sets.find((x) => x.set === set);
@@ -223,7 +251,7 @@ try { bzProbe = JSON.parse(fs.readFileSync(BZ_PROBE, 'utf8')); } catch { /* neve
 async function bzToken() {
   if (!bz) throw new Error('Blizzard credentials are not set');
   if (bzTok && bzTok.exp > Date.now() + 60e3) return bzTok.t;
-  const r = await fetch('https://oauth.battle.net/token', {
+  const r = await fetchFor(20, 'https://oauth.battle.net/token', {
     method: 'POST',
     headers: { Authorization: 'Basic ' + Buffer.from(`${bz.id}:${bz.secret}`).toString('base64'), 'Content-Type': 'application/x-www-form-urlencoded' },
     body: 'grant_type=client_credentials',
@@ -235,7 +263,7 @@ async function bzToken() {
 }
 async function bzGet(region, p) {
   const t = await bzToken();
-  const r = await fetch(`https://${region}.api.blizzard.com${p}?namespace=dynamic-forever-${region}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
+  const r = await fetchFor(120, `https://${region}.api.blizzard.com${p}?namespace=dynamic-forever-${region}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
   if (!r.ok) throw new Error(`Blizzard answered ${r.status} for ${p}`);
   return { json: await r.json(), lastModified: r.headers.get('last-modified') };
 }
@@ -279,6 +307,9 @@ CREATE INDEX IF NOT EXISTS bz_live_item ON bz_live(hk, item_id);
 CREATE TABLE IF NOT EXISTS bz_scans(hk TEXT, scan INTEGER, gap INTEGER, auctions INTEGER, classified INTEGER, PRIMARY KEY(hk, scan)) WITHOUT ROWID;
 CREATE TABLE IF NOT EXISTS bz_flow(hk TEXT, scan INTEGER, item_id INTEGER, sold INTEGER, sold_value INTEGER, cancelled INTEGER,
   expired INTEGER, added INTEGER, PRIMARY KEY(hk, scan, item_id)) WITHOUT ROWID;`);
+// m1: the scan in which an auction first had 2 hours or less to go. rule: how sales were told from auctions that ran out in that scan;
+// 2 (since 2026-12-29) also sees sales of 2-hour auctions. Scans from before have no rule: they counted all of those as run out.
+for (const [t, c] of [['bz_live', 'm1'], ['bz_scans', 'rule']]) if (!db.prepare('SELECT 1 FROM pragma_table_info(?) WHERE name = ?').get(t, c)) db.exec(`ALTER TABLE ${t} ADD COLUMN ${c} INTEGER`);
 const TL = { SHORT: 0, MEDIUM: 1, LONG: 2, VERY_LONG: 3 }; // under 30 min, 30 min-2 h, 2-12 h, over 12 h
 
 async function homeHk(faction = cfg.sell, region = cfg.home.region, set = cfg.home.set) {
@@ -293,7 +324,7 @@ async function bzChanged(faction) {
   const last = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?').get(hk).m;
   if (!last) return true;
   const region = cfg.home.region;
-  const r = await fetch(`https://${region}.api.blizzard.com/data/wow/ruleset/${rs}/auctions/${house}?namespace=dynamic-forever-${region}&locale=en_US`,
+  const r = await fetchFor(30, `https://${region}.api.blizzard.com/data/wow/ruleset/${rs}/auctions/${house}?namespace=dynamic-forever-${region}&locale=en_US`,
     { headers: { Authorization: 'Bearer ' + (await bzToken()), 'If-Modified-Since': new Date(last * 1000).toUTCString() } });
   try { await r.body?.cancel(); } catch { /* nothing to cancel */ }
   return r.status === 200;
@@ -335,9 +366,18 @@ async function collectBlizzard(faction) {
     if (!x.unit_price) continue;
     cur.set(x.id, { item: x.item.id, variant: '', kind: 1, price: x.unit_price, qty: x.quantity || 1, tl: TL[x.time_left] ?? 2 });
   }
-  try { ownSales.track(hk, faction); } catch (e) { console.error(`[likely sold] ${e.message}`); }
   const prev = db.prepare('SELECT * FROM bz_live WHERE hk = ?').all(hk);
   const gap = last ? scan - last : 0;
+  // An answer that is suddenly empty or cut in half is a fault of the feed, not a house bought empty. Not used, or millions would
+  // count as sold. After 2.5 hours it is taken as it is: by then nothing is compared with the scan before anyway.
+  if (gap <= 2.5 * 3600) for (const kind of [0, 1]) {
+    let was = 0, now = 0;
+    for (const p of prev) if (p.kind === kind) was++;
+    for (const n of cur.values()) if (n.kind === kind) now++;
+    if (was > 500 && now < was * 0.5) throw new Error(`Blizzard's scan has only ${now} of ${was} ${kind ? 'goods' : 'gear'} auctions: not used`);
+  }
+  try { ownSales.track(hk, faction); } catch (e) { console.error(`[likely sold] ${e.message}`); }
+  const prevGap = db.prepare('SELECT gap FROM bz_scans WHERE hk = ? AND scan = ?').get(hk, last)?.gap || 0, ends = [];
   const classify = prev.length > 0 && gap > 0 && gap <= 2.5 * 3600; // after a long pause nothing can be told apart
   const flow = new Map();
   const F = (item) => { let f = flow.get(item); if (!f) flow.set(item, (f = { sold: 0, value: 0, cancelled: 0, expired: 0, added: 0 })); return f; };
@@ -357,14 +397,17 @@ async function collectBlizzard(faction) {
         if (p.kind === 1 && n.qty < p.qty) { f.sold += p.qty - n.qty; f.value += (p.qty - n.qty) * p.price; }
         continue;
       }
-      if (p.tl === 0 || (p.tl === 1 && gap >= 1800)) { f.expired += p.qty; continue; } // could have run out: not counted as a sale
+      // Could it have run out? Not with 2 hours or less first showing in the last scan, when the two gaps since the scan before that
+      // are 2 hours together: it still had at least that long. (5 minutes to spare, scans are not to the second.)
+      const fresh2h = p.m1 === last && prevGap > 0 && prevGap + gap <= 7500;
+      if (p.tl === 0 || (p.tl === 1 && gap >= 1800 && !fresh2h)) { f.expired += p.qty; ends.push({ item: p.item_id, first: p.first_seen, how: 'ran out', qty: p.qty }); continue; }
       const m = minSurv.get(p.item_id + ':' + p.variant);
       // Had hours left, so it was bought or cancelled. Buyers take the cheapest: gone while cheaper ones stayed = cancelled.
       if (m === undefined || p.price <= m * 1.03) {
         const k = p.item_id + ':' + p.variant;
         if (!cand.has(k)) cand.set(k, []);
         cand.get(k).push(p); // sold, unless it turns out to be a cancel-and-repost (below)
-      } else f.cancelled += p.qty;
+      } else { f.cancelled += p.qty; ends.push({ item: p.item_id, first: p.first_seen, how: 'cancelled', qty: p.qty }); }
     }
     const fresh = new Map(); // auctions that are new in this scan, per item
     for (const [id, n] of cur) {
@@ -387,15 +430,19 @@ async function collectBlizzard(faction) {
         }
         const f = F(p.item_id), sold = p.qty - reposted;
         f.sold += sold; f.value += sold * p.price; f.cancelled += reposted;
+        ends.push({ item: p.item_id, first: p.first_seen, how: sold ? 'sold' : 'cancelled', qty: sold || reposted });
       }
     }
   } else for (const p of prev) firstSeen.set(p.id, p.first_seen);
+  const m1 = new Map();
+  for (const p of prev) if (p.tl <= 1) m1.set(p.id, p.m1);
   db.exec('BEGIN');
   try {
     db.prepare('DELETE FROM bz_live WHERE hk = ?').run(hk);
-    const ins = db.prepare('INSERT INTO bz_live VALUES(?,?,?,?,?,?,?,?,?)');
-    for (const [id, n] of cur) ins.run(hk, id, n.item, n.variant, n.kind, n.price, n.qty, n.tl, firstSeen.get(id) || scan);
-    db.prepare('INSERT INTO bz_scans VALUES(?,?,?,?,?)').run(hk, scan, gap, cur.size, classify ? 1 : 0);
+    const ins = db.prepare('INSERT INTO bz_live(hk, id, item_id, variant, kind, price, qty, tl, first_seen, m1) VALUES(?,?,?,?,?,?,?,?,?,?)');
+    for (const [id, n] of cur) ins.run(hk, id, n.item, n.variant, n.kind, n.price, n.qty, n.tl, firstSeen.get(id) || scan, n.tl <= 1 ? (m1.has(id) ? m1.get(id) : scan) : null);
+    db.prepare('INSERT INTO bz_scans(hk, scan, gap, auctions, classified, rule) VALUES(?,?,?,?,?,2)').run(hk, scan, gap, cur.size, classify ? 1 : 0);
+    history.keepEnds(house, scan, ends);
     const insF = db.prepare('INSERT OR REPLACE INTO bz_flow VALUES(?,?,?,?,?,?,?,?)');
     for (const [item, f] of flow) if (f.sold || f.cancelled || f.expired || f.added) insF.run(hk, scan, item, f.sold, f.value, f.cancelled, f.expired, f.added);
     const old = Math.floor(Date.now() / 1000) - KEEP_DAYS * 86400;
@@ -426,7 +473,7 @@ function bzStats(hk, hours) {
 function bzBook(hk, itemId) {
   const scan = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?').get(hk).m, k = `${hk}|${itemId}`, was = bookKept.get(k);
   if (was && was.scan === scan) return was.rows;
-  const rows = db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n, MIN(tl) tl FROM bz_live
+  const rows = db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n, MIN(tl) tl FROM bz_live INDEXED BY bz_live_item
   WHERE hk = ? AND item_id = ? AND variant = '' GROUP BY price ORDER BY price LIMIT 8`).all(hk, itemId);
   bookKept.set(k, { scan, rows });
   return rows;
@@ -435,8 +482,8 @@ function bzBook(hk, itemId) {
 function bzDepth(hk, itemId) {
   const levels = db.prepare(`SELECT price, SUM(qty) qty, COUNT(*) n,
       SUM(CASE WHEN tl <= 1 THEN qty ELSE 0 END) ending, MIN(first_seen) oldest, MAX(first_seen) newest
-    FROM bz_live WHERE hk = ? AND item_id = ? AND variant = '' GROUP BY price ORDER BY price LIMIT 400`).all(hk, itemId);
-  const variants = db.prepare("SELECT COUNT(*) c FROM bz_live WHERE hk = ? AND item_id = ? AND variant <> ''").get(hk, itemId).c;
+    FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND variant = '' GROUP BY price ORDER BY price LIMIT 400`).all(hk, itemId);
+  const variants = db.prepare("SELECT COUNT(*) c FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND variant <> ''").get(hk, itemId).c;
   const scan = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?').get(hk).m || null;
   const st = bzStats(hk, 168);
   const f = st.byId.get(itemId);
@@ -456,6 +503,15 @@ function loadLists() {
   try { return JSON.parse(fs.readFileSync(path.join(DIR, 'lists.json'), 'utf8')); } catch { return []; }
 }
 
+// Gear (sold as single pieces) costs 5 times the plain listing fee on neutral. Which items are gear only changes with the order book.
+let gearKept = null;
+function gearIds() {
+  const key = db.prepare('SELECT MAX(scan) m, COUNT(*) n FROM bz_scans').get(), k = `${key.m}:${key.n}`;
+  if (gearKept?.k !== k) gearKept = { k, ids: new Set(db.prepare('SELECT item_id FROM bz_live GROUP BY item_id HAVING MAX(kind) = 0').all().map((x) => x.item_id)) };
+  return gearKept.ids;
+}
+const feeOf = (id, vendor, house, hours) => Math.max(1, Math.floor(vendor * depositRate(house, hours) * (house === 'neutral' && gearIds().has(id) ? 5 : 1) + 1e-6));
+
 // ---------- scanner ----------
 async function scan({ region, set, buy, sell, days, minMargin }) {
   const s = await setInfo(region, set);
@@ -474,7 +530,7 @@ async function scan({ region, set, buy, sell, days, minMargin }) {
   const perDay = (st, id) => (st.hours >= 1 ? (st.byId.get(id)?.sold || 0) / (st.hours / 24) : null);
   // Deposits: gear (sold as single pieces) costs 5x the plain rate on neutral. Measured from the addon's log: 0.25 / 1 / 3 x vendor
   // price for 2 / 8 / 24 h, against 0.05 / 0.2 / 0.6 for goods sold by the unit. No measurement for gear on the other houses.
-  const vp = vendorMap(), gear = new Set(db.prepare('SELECT item_id FROM bz_live GROUP BY item_id HAVING MAX(kind) = 0').all().map((x) => x.item_id));
+  const vp = vendorMap(), gear = gearIds();
   const depOf = (id, hours) => { const v = vp.get(id); return v == null ? null : Math.max(1, Math.round(v * depositRate(sell, hours) * (sell === 'neutral' && gear.has(id) ? 5 : 1))); };
   const lists = loadLists();
   const listIds = new Set(lists.flatMap((l) => l.items.map((i) => i.id)));
@@ -589,7 +645,7 @@ async function deals(sellOn, minNet, minSpd) {
   const steady = (f, id, u) => { const d = (H[f].items[id] || []).slice(-6, -1).map((x) => x && x[1]).filter(Boolean); return d.length >= 3 && median(d) >= 0.9 * u; };
   // how many pieces are really up at the low price, from the order book where there is one; otherwise count on one
   const hks = {}; for (const f of houses) hks[f] = (await homeHk(f)).hk;
-  const cheap = (f, id, price) => db.prepare('SELECT SUM(qty) q FROM bz_live WHERE hk = ? AND item_id = ? AND price <= ?').get(hks[f], id, Math.round(price * 1.03)).q || 1;
+  const cheap = (f, id, price) => db.prepare('SELECT SUM(qty) q FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND price <= ?').get(hks[f], id, Math.round(price * 1.03)).q || 1;
   const best = new Map();
   for (const f of sellOn === 'best' ? houses : [sellOn]) {
     const cut = cfg.cuts[f] ?? 0.05, o = houses.find((x) => x !== f);
@@ -612,7 +668,7 @@ async function deals(sellOn, minNet, minSpd) {
     }
   }
   const vp = vendorMap();
-  for (const x of best.values()) { const v = vp.get(x.id); x.dep = v == null ? null : Math.max(1, Math.round(v * depositRate(x.sellOn, 24))); }
+  for (const x of best.values()) { const v = vp.get(x.id); x.dep = v == null ? null : feeOf(x.id, v, x.sellOn, 24); }
   const all = [...best.values()].sort((a, b) => b.day - a.day);
   const count = (k) => all.filter((x) => x.how === k).length;
   return { sellOn, houses, total: all.length, counts: { flip: count('flip'), under: count('under'), dip: count('dip') }, items: all }; // the page shows the best 60, its quick filter looks through all of them
@@ -913,7 +969,7 @@ async function bzVendor(id) {
   for (const ns of [`static-forever-${region}`, `static-classic1x-${region}`]) {
     let found;
     for (let attempt = 0; attempt < 3 && found === undefined; attempt++) {
-      const r = await fetch(`https://${region}.api.blizzard.com/data/wow/item/${id}?namespace=${ns}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
+      const r = await fetchFor(20, `https://${region}.api.blizzard.com/data/wow/item/${id}?namespace=${ns}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
       if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 2000)); continue; }
       if (r.status === 404) { found = null; break; }
       if (!r.ok) throw new Error(`Blizzard answered ${r.status} for item ${id}`);
@@ -970,9 +1026,8 @@ function purse(rows) {
 }
 const vendorSell = async (id, name) => (await vendorInfo(id, name)).price;
 // Deposit for one auction = vendor price x a rate for the house and the auction length.
-// Neutral (Blackwater) really charges the faction rate: the Create Auction window quotes
-// 5x as much, but the gold taken and the deposits returned by sale mails match the faction rate.
-// Only 24h is measured that way; 2h and 8h are assumed to follow. Override in config.json: "depositRates": { "neutral": { "8": 1 } }.
+// Goods cost the same on every house. Gear costs 5 times this on neutral: see feeOf and listFees, which match every
+// listing in the addon's log. Override in config.json: "depositRates": { "neutral": { "8": 1 } }.
 const DURATIONS = [2, 8, 24];
 const DEPOSIT_RATES = { neutral: { 2: 0.05, 8: 0.2, 24: 0.6 }, horde: { 2: 0.05, 8: 0.2, 24: 0.6 }, alliance: { 2: 0.05, 8: 0.2, 24: 0.6 } };
 const depositRate = (house, hours) => cfg.depositRates?.[house]?.[hours] ?? DEPOSIT_RATES[house]?.[hours] ?? DEPOSIT_RATES.neutral[24];
@@ -987,7 +1042,7 @@ async function listFees(id, name) {
   const mult = (gear, h) => (gear && h === 'neutral' ? 5 : 1);
   const past = id ? db.prepare("SELECT data FROM ah_events WHERE kind = 'L' AND json_extract(data, '$.item_id') = ?").all(id).map((r) => JSON.parse(r.data)).filter((x) => x.charged != null && x.house && DURATIONS.includes(x.hours)).map((x) => ({ h: x.house, k: x.hours, c: x.charged / (x.qty || 1) })) : [];
   let v = await vendorSell(id, name).catch(() => null), gear = null, guess = false;
-  if (id) for (const f of [cfg.buy, cfg.sell]) { const r = db.prepare('SELECT MAX(kind) k FROM bz_live WHERE hk = ? AND item_id = ?').get((await homeHk(f)).hk, id); if (r?.k != null) gear = r.k === 0; }
+  if (id) for (const f of [cfg.buy, cfg.sell]) { const r = db.prepare('SELECT MAX(kind) k FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ?').get((await homeHk(f)).hk, id); if (r?.k != null) gear = r.k === 0; }
   const n = past.find((x) => x.h === 'neutral');
   if (gear == null && v > 1 && n) gear = n.c / (v * depositRate(n.h, n.k)) > 3;
   if (gear != null) {
@@ -1154,7 +1209,7 @@ let unitsKept = null;
 function priceLevels(hk, id, scan) {
   const k = `${hk}|${id}`, was = levelsKept.get(k);
   if (was?.scan === scan) return was.at;
-  const at = new Map(db.prepare('SELECT price, SUM(qty) q FROM bz_live WHERE hk = ? AND item_id = ? GROUP BY price').all(hk, id).map((r) => [r.price, r.q]));
+  const at = new Map(db.prepare('SELECT price, SUM(qty) q FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? GROUP BY price').all(hk, id).map((r) => [r.price, r.q]));
   levelsKept.set(k, { scan, at });
   return at;
 }
@@ -1244,13 +1299,13 @@ async function listTrades() {
   const mine = new Set(rows.map((t) => t.item_id).filter(Boolean));
   const stock = db.prepare('SELECT * FROM ah_stock ORDER BY who').all().map((r) => ({ who: r.who, at: [r.bags_t, r.bank_t, r.mail_t], items: Object.fromEntries(Object.entries(JSON.parse(r.items)).filter(([id]) => mine.has(+id))) }));
   const tests = similar.running(); // items being tested, with their prices, so a buy can be suggested at once
-  const have = new Set([...Object.keys(tests).map(Number), ...rows.filter((t) => t.status !== 'sold' && t.status !== 'listed' && !t.relisted).map((t) => t.item_id), ...stock.flatMap((x) => Object.keys(x.items).map(Number))]);
+  const have = new Set([...Object.keys(tests).map(Number), ...rows.map((t) => t.item_id), ...stock.flatMap((x) => Object.keys(x.items).map(Number))]);
   const sellBook = have.size ? await nowItems(cfg.home.region, cfg.home.set, cfg.sell).catch(() => null) : null;
   const sellNow = Object.fromEntries([...have].filter(Boolean).map((id) => [id, sellBook?.items?.get(id)?.minp ?? null]));
   // the lowest price of each of those items on both houses, to compare where to sell
   const houseNow = {};
   for (const f of have.size ? [cfg.buy, cfg.sell] : []) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houseNow[f] = Object.fromEntries([...have].filter(Boolean).map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
-  return { purse: purse(rows), tests, houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, books: books(rows, game), upRead: db.prepare('SELECT MAX(t) m FROM ah_up').get().m, kept, own, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldDue: db.prepare('SELECT * FROM gold_due ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
+  return { purse: purse(rows), tests, houseNow, cuts: cfg.cuts, statuses: TRADE_STATUS, durations: DURATIONS, depositRates: rates, trades: rows, pending, game, books: books(rows, game), gear: [...gearIds()].filter((id) => mine.has(id)), upRead: db.prepare('SELECT MAX(t) m FROM ah_up').get().m, kept, own, stock, sellHouse: cfg.sell, sellNow, gold: db.prepare('SELECT * FROM gold_moves ORDER BY t, id').all(), goldDue: db.prepare('SELECT * FROM gold_due ORDER BY t, id').all(), goldSeen: db.prepare('SELECT t, diff FROM gold_seen ORDER BY day').all(), wallets: db.prepare('SELECT * FROM ah_gold ORDER BY who').all(), capital: cfg.capital || [], rev };
 }
 
 // The page, the profile totals and the work list all ask for this at the same moment, so one answer serves them all. It is
@@ -1398,7 +1453,7 @@ function pendingSales(rows) {
     const name = own[0]?.item || db.prepare('SELECT name FROM items WHERE id = ?').get(p.item_id)?.name || `Item ${p.item_id}`;
     // the game gives the sum for all units; should it ever be the price of one, the trade log tells
     const unit = prices.has(p.amount) && !prices.has(p.amount / p.qty) ? p.amount : p.amount / p.qty;
-    const mail = mails.find((m) => m.left >= p.qty && m.who === p.who && m.name.toLowerCase() === name.toLowerCase() && m.bid === unit * (m.qty || 1) && paidBy(m, p.due, () => !!unitGood.get(p.item_id)));
+    const mail = mails.find((m) => m.left >= p.qty && m.who === p.who && m.name.toLowerCase() === name.toLowerCase() && m.bid === unit * (m.qty || 1) && paidBy(m, p.due, () => unitItems().has(p.item_id)));
     if (mail) { mail.left -= p.qty; continue; }
     const take = (from) => { const got = []; let n = 0; for (const r of from) if (!used.has(r) && r.list_price === unit && r.sell_house === p.house && n + (r.qty || 1) <= p.qty) { got.push(r); n += r.qty || 1; } return n === p.qty ? got : []; };
     const hand = take(own.filter((r) => r.status === 'sold' && !byMail.has(r.id) && r.closed >= (p.due - 3900) * 1000));
@@ -1511,7 +1566,8 @@ function ownGold(from, to) {
   const own = new Set(db.prepare('SELECT id FROM trades WHERE own = 1').all().map((r) => r.id));
   if (!own.size) return 0;
   let sum = 0;
-  for (const e of db.prepare("SELECT kind, data, rows FROM ah_events WHERE kind IN ('S', 'L') AND t > ? AND t <= ?").all(from, to)) {
+  for (const e of db.prepare("SELECT who, kind, data, rows FROM ah_events WHERE kind IN ('S', 'L') AND t > ? AND t <= ?").all(from, to)) {
+    if (cfg.capital?.length && !cfg.capital.includes(e.who)) continue; // the gold of other characters is not part of the check
     const n = JSON.parse(e.rows || '[]').filter((id) => own.has(id)).length, x = JSON.parse(e.data);
     if (n) sum += Math.round((e.kind === 'S' ? x.money || 0 : -(x.charged || 0)) * Math.min(1, n / (x.qty || 1)));
   }
@@ -1852,7 +1908,6 @@ const KIND_CLOSED = new Set(['sold', 'expired', 'cancelled']);
 
 // ---------- 15-minute watch ----------
 const latest = new Map(); // `${id}:${region}` -> { t, prices, tsm, item }
-const lastLogged = new Map();
 let lastPoll = 0, lastPollError = null;
 const g = (c) => (c == null ? '-' : (c / 10000).toFixed(2) + 'g');
 
@@ -1901,12 +1956,16 @@ async function watchListed() {
   for (const w of add) await fetchWatch(w);
   cfgRev++; // their prices are in: open pages load the list again
 }
-async function fetchWatch(w) {
+// The other regions are only for "All realms", so theirs are read every 6 hours. noPrice: the last try failed, so it is tried again.
+const noPrice = new Set();
+async function fetchWatch(w, same) { // same: no house has a new scan since the last check
   for (const region of cfg.regions) {
+    const was = latest.get(`${w.id}:${region}`), home = region === cfg.home.region;
+    if (was && !noPrice.has(`${w.id}:${region}`) && Date.now() - was.t < (home ? (same ? 3600e3 : 0) : 6 * 3600e3)) continue;
     try {
       const j = await api(`/item/${w.id}?region=${region}`);
-      latest.set(`${w.id}:${region}`, { t: Date.now(), prices: j.prices || [], tsm: j.tsm, item: j.item });
-    } catch (e) { lastPollError = e.message; console.error(`[watch] ${w.name} ${region}: ${e.message}`); }
+      latest.set(`${w.id}:${region}`, { t: Date.now(), prices: j.prices || [], tsm: j.tsm, item: j.item }); noPrice.delete(`${w.id}:${region}`);
+    } catch (e) { noPrice.add(`${w.id}:${region}`); lastPollError = e.message; console.error(`[watch] ${w.name} ${region}: ${e.message}`); }
   }
 }
 
@@ -1939,38 +1998,35 @@ async function version() {
 let polledStamp = null;
 const scanStamp = async () => { const s = await setInfo(cfg.home.region, cfg.home.set); return [cfg.home.region, cfg.home.set, ...[cfg.buy, cfg.sell].map((f) => s.scanned?.[f])].join(); };
 async function pollOnce() {
-  const stamp = await scanStamp().catch(() => null);
   lastPollError = null;
+  const stamp = await scanStamp().catch(() => null);
+  const same = stamp && stamp === polledStamp, feed = collectBlizzardAll(); // the feed does not wait for the price service
   await watchListed().catch((e) => console.error(`[watch] ${e.message}`));
   const list = [...cfg.watch];
   let next = 0;
-  await Promise.all(Array.from({ length: 4 }, async () => { while (next < list.length) await fetchWatch(list[next++]); })); // four at a time, the list can be long
-  for (const w of list) {
-    for (const r of watchRows(w.id)) {
-      const k = `${w.id}:${r.region}:${r.set}`;
-      const stamp = `${r.buy?.scanned}:${r.sell?.scanned}`;
-      if (lastLogged.get(k) !== stamp) { // one line per new scan, not per poll
-        lastLogged.set(k, stamp);
-        db.prepare('INSERT INTO watch_log VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)').run(Date.now(), w.id, r.region, r.set, cfg.buy, cfg.sell,
-          r.buy?.minp ?? null, r.buy?.qty ?? null, r.sell?.minp ?? null, r.sell?.qty ?? null, r.net, r.margin,
-          r.buy?.scanned ?? null, r.sell?.scanned ?? null);
-      }
-      if (r.region === cfg.home.region && r.set === cfg.home.set) {
-        console.log(`[${new Date().toLocaleTimeString()}] ${w.name} (${r.region.toUpperCase()} ${r.label}): ` +
-          `${cfg.buy} ${g(r.buy?.minp)} -> ${cfg.sell} ${g(r.sell?.minp)}, net ${g(r.net)} ` +
-          `(${r.margin == null ? '-' : (r.margin * 100).toFixed(1) + '%'}) after the cut`);
-      }
-    }
-  }
-  await collectBlizzardAll();
+  await Promise.all(Array.from({ length: 4 }, async () => { while (next < list.length) await fetchWatch(list[next++], same); })); // four at a time, the list can be long
+  if (!same) console.log(`[watch] prices of ${list.length} items read${noPrice.size ? `, ${noPrice.size} failed` : ''}`);
+  await feed;
   try { await collectHome(); } catch (e) { try { db.exec('ROLLBACK'); } catch { /* no open transaction */ } lastPollError = e.message; console.error(`[db] ${e.message}`); }
   lastPoll = Date.now(); polledStamp = stamp;
+  keepHistory();
 }
+// Finished days are summed up for good (history.js), and the backup is made when something changed. Never in the way of collecting.
+let keeping = false;
+async function keepHistory() {
+  if (keeping) return; keeping = true;
+  try {
+    const { region, set } = cfg.home, list = [];
+    for (const f of new Set([cfg.sell, cfg.buy])) { const { hk, house } = await homeHk(f); list.push({ house, hk, region, realm: set, faction: f, history: () => houseHistory(region, house), items: () => houseItems(region, set, f) }); }
+    await history.sumUp(list);
+  } catch (e) { console.error(`[history] ${e.message}`); } finally { keeping = false; }
+}
+const backupNow = () => history.backupIfChanged(`${tradesRev}:${JSON.stringify(cfg)}`).catch((e) => console.error(`[backup] ${e.message}`));
 
 // ---------- best hours per item ----------
 // Every item on its own, from the hourly lowest prices of both houses (hours.js). Worked out again after each new scan.
 // hist_fill holds hourly prices from before this app's own scans, read once per item from the price service.
-const { hourPattern, dayPattern } = require('./hours.js');
+const { hourPattern, confirm, grade } = require('./hours.js');
 db.exec('CREATE TABLE IF NOT EXISTS hist_fill(house TEXT, item_id INTEGER, h INTEGER, minp INTEGER, PRIMARY KEY(house, item_id, h)) WITHOUT ROWID');
 const HOUR_DAYS = 21, houseKey = (f) => `${cfg.home.region}:${cfg.home.set}:${f}`, soon = () => new Promise((ok) => setImmediate(ok));
 function saveFill(f, id, points) { // points: [unix time, price]
@@ -1998,37 +2054,38 @@ async function hourPrices(only) { // { house: Map(item -> Map(hour -> price)) };
   }
   return out;
 }
-async function weekdays() { // daily prices of both houses: function(item) -> { buy, sell }
-  const s = await setInfo(cfg.home.region, cfg.home.set), H = {};
-  for (const f of [cfg.buy, cfg.sell]) H[f] = await houseHistory(cfg.home.region, s.houses[f]);
-  return (id) => Object.fromEntries([['buy', cfg.buy], ['sell', cfg.sell]].map(([k, f]) => { const j = H[f], x = j.items[id], i = j.fields.indexOf('mkt'); return [k, x ? dayPattern(j.days, x.map((d) => d && d[i]), k === 'sell') : null]; }));
-}
+const newestHour = (f) => { const m = db.prepare('SELECT MAX(scanned) m FROM scans WHERE region = ? AND realm = ? AND faction = ?').get(cfg.home.region, cfg.home.set, f).m; return m ? Math.floor(m / 3600) : null; };
 const hoursKey = () => [houseKey(cfg.buy), houseKey(cfg.sell), db.prepare('SELECT MAX(id) m FROM scans').get().m, hoursFilled].join();
 let hoursFilled = 0, hoursNow = null, hoursBusy = null;
 async function hoursAll() {
   const key = hoursKey();
   if (hoursNow?.key === key) return hoursNow;
   hoursBusy ||= (async () => {
-    const P = await hourPrices(), wd = await weekdays().catch(() => null), name = new Map(db.prepare('SELECT id, name FROM items').all().map((r) => [r.id, r.name])), items = [];
+    const P = await hourPrices(), at = { buy: newestHour(cfg.buy), sell: newestHour(cfg.sell) }, name = new Map(db.prepare('SELECT id, name FROM items').all().map((r) => [r.id, r.name])), items = [];
     let i = 0;
     for (const [id, sp] of P[cfg.sell]) {
-      const bp = P[cfg.buy].get(id), side = (p, hi) => { const x = p && hourPattern(p, hi); if (x) { delete x.hod; for (const k of ['typ', 'edge', 'now']) if (x[k] != null) x[k] = +x[k].toFixed(3); } return x || null; }, sell = side(sp, true), buy = side(bp, false);
-      if (sell || buy) { const d = wd?.(id); for (const k of ['buy', 'sell']) if (d?.[k]) { delete d[k].all; d[k].typ = +d[k].typ.toFixed(3); d[k].edge = +(d[k].edge ?? 0).toFixed(3); } items.push({ id, n: name.get(id) || String(id), sell, buy, wd: d || null }); }
-      if (++i % 40 === 0) await soon();
+      const bp = P[cfg.buy].get(id), side = (p, hi) => { const x = p && hourPattern(p, hi, hi ? at.sell : at.buy); if (x) { delete x.hod; for (const k of ['typ', 'edge', 'now']) if (x[k] != null) x[k] = +x[k].toFixed(3); } return x || null; }, sell = side(sp, true), buy = side(bp, false);
+      if (sell || buy) items.push({ id, n: name.get(id) || String(id), sell, buy });
+      if (++i % 10 === 0) await soon();
     }
-    hoursNow = { key, at: Date.now(), buy: cfg.buy, sell: cfg.sell, items };
+    // Only what sells often enough to have a real price every hour, and your own items: thousands of rarely sold ones would hide the rest.
+    const own = new Set([...cfg.watch.map((w) => w.id), ...db.prepare('SELECT DISTINCT item_id id FROM trades WHERE item_id IS NOT NULL').all().map((r) => r.id)]);
+    const family = async (k) => { const by = bzStats((await homeHk(cfg[k])).hk, 168).byId; return items.filter((x) => own.has(x.id) || (by.get(x.id)?.sold || 0) >= 100).map((x) => x[k]); };
+    const limit = { sell: confirm(await family('sell')), buy: confirm(await family('buy')) }; // which of them are more than luck
+    for (const x of items) for (const k of ['sell', 'buy']) if (x[k]) delete x[k].p;
+    hoursNow = { key, at: Date.now(), buy: cfg.buy, sell: cfg.sell, items, limit };
     return hoursNow;
   })().finally(() => { hoursBusy = null; });
   return hoursNow && hoursNow.key.split(',').slice(0, 2).join() === key.split(',').slice(0, 2).join() ? hoursNow : hoursBusy; // the last answer stays up while the new one is worked out
 }
 async function hoursOne(id) {
   await fillHours([id]).catch(() => {});
-  const P = await hourPrices(id), wd = await weekdays().catch(() => null), { hk } = await homeHk(cfg.sell), sold = Array.from({ length: 24 }, () => ({ n: 0, sold: 0 }));
+  const P = await hourPrices(id), { hk } = await homeHk(cfg.sell), sold = Array.from({ length: 24 }, () => ({ n: 0, sold: 0 }));
   for (const r of db.prepare('SELECT s.scan, s.gap, f.sold FROM bz_scans s LEFT JOIN bz_flow f ON f.hk = s.hk AND f.scan = s.scan AND f.item_id = ? WHERE s.hk = ? AND s.classified = 1 AND s.gap BETWEEN 1800 AND 5400').all(id, hk)) {
     const x = sold[new Date((r.scan - r.gap / 2) * 1000).getHours()]; x.n++; x.sold += (r.sold || 0) * 3600 / r.gap;
   }
-  const side = (f, hi) => { const p = P[f].get(id); return p ? hourPattern(p, hi) : null; };
-  return { id, buy: side(cfg.buy, false), sell: side(cfg.sell, true), wd: wd?.(id) || null, sold: sold.map((x) => (x.n ? x.sold / x.n : null)) };
+  const side = (f, hi) => { const p = P[f].get(id), x = p ? hourPattern(p, hi, newestHour(f)) : null; if (x) { const all = hoursNow?.items.find((i) => i.id === id)?.[hi ? 'sell' : 'buy']; x.lvl = x.p == null ? -1 : all ? all.lvl : grade(x, [0.002, 0.01]); delete x.p; } return x; };
+  return { id, buy: side(cfg.buy, false), sell: side(cfg.sell, true), sold: sold.map((x) => (x.n ? x.sold / x.n : null)) };
 }
 // Read the last week from the price service for items this app has not followed for a week itself. Once per item, slowly.
 async function fillHours(ids, pause = 0) {
@@ -2054,7 +2111,6 @@ async function fillHoursAll() { // watched and traded items first, then the most
     const mine = [...cfg.watch.map((w) => w.id), ...db.prepare('SELECT DISTINCT item_id id FROM trades WHERE item_id IS NOT NULL').all().map((r) => r.id)];
     await fillHours([...new Set([...mine, ...top])], 700);
     hoursFilled++; // now everything is worked out again with it
-    db.prepare('DELETE FROM hist_fill WHERE h > 0 AND h < ?').run(Math.floor(Date.now() / 3600e3) - HOUR_DAYS * 24);
   } catch (e) { console.error(`[hours] ${e.message}`); } finally { filling = false; }
 }
 
@@ -2063,8 +2119,10 @@ async function watchHistory(id, region, set) {
   const get = (f) => cached(`h1:${id}:${region}:${s.houses[f]}`, 15 * 60e3,
     () => api(`/history/${id}?region=${region}&house=${s.houses[f]}&period=7d`));
   const [b, sl] = await Promise.all([get(cfg.buy), get(cfg.sell)]);
-  const pts = (j) => (j.points || []).map((p) => ({ ts: p[0], minp: p[1] }));
-  return { buy: pts(b), sell: pts(sl), cut: cfg.cuts[cfg.sell] ?? 0.05 };
+  // the service sends 7 days; older hours come from this app's own scans
+  const own = db.prepare('SELECT s.scanned ts, p.minp FROM scans s JOIN prices p ON p.scan_id = s.id AND p.item_id = ? WHERE s.region = ? AND s.realm = ? AND s.faction = ? AND s.scanned >= ? AND s.scanned < ? AND p.minp > 0 ORDER BY s.scanned');
+  const pts = (j, f) => { const p = (j.points || []).map((x) => ({ ts: x[0], minp: x[1] })), now = Math.floor(Date.now() / 1000); return [...own.all(id, region, set, f, now - 14 * 86400, p[0]?.ts ?? now), ...p]; };
+  return { buy: pts(b, cfg.buy), sell: pts(sl, cfg.sell), cut: cfg.cuts[cfg.sell] ?? 0.05 };
 }
 
 // ---------- order book log ----------
@@ -2078,7 +2136,7 @@ function logBooks(hk, scan, only) {
   const ids = only || loggedItems();
   if (!ids.length || !scan) return;
   const mark = db.prepare('INSERT OR IGNORE INTO book_marks VALUES(?,?,?)');
-  const snap = db.prepare("INSERT OR REPLACE INTO book_log SELECT ?, ?, item_id, price, SUM(qty), COUNT(*) FROM bz_live WHERE hk = ? AND item_id = ? AND variant = '' AND price > 0 GROUP BY price");
+  const snap = db.prepare("INSERT OR REPLACE INTO book_log SELECT ?, ?, item_id, price, SUM(qty), COUNT(*) FROM bz_live INDEXED BY bz_live_item WHERE hk = ? AND item_id = ? AND variant = '' AND price > 0 GROUP BY price");
   for (const id of ids) if (mark.run(hk, scan, id).changes) snap.run(hk, scan, hk, id);
   if (!only) {
     const old = Math.floor(Date.now() / 1000) - KEEP_DAYS * 86400;
@@ -2126,35 +2184,41 @@ async function bookHistory(id) {
 // Two shapes: buy everything below a price gap and relist just under the next seller, or buy the whole book and set
 // the price yourself (capped at 1.5x the item's usual price so one absurd listing cannot invent a profit).
 // Assumes every unit resells at the relist price, which is the best case: others can undercut or restock.
-async function resetScan(house, budget, minProfit) {
+async function resetScan(house, budget, minProfit, only) { // only: one item, shown even when it fails the tests, with the reason
   const { region, set } = cfg.home, cut = cfg.cuts[house] ?? 0.05;
   const { hk } = await homeHk(house);
   const H = await houseItems(region, set, house);
   const srcHouse = house === cfg.buy ? null : cfg.buy; // where anyone (you included) could restock from
   const SRC = srcHouse ? await houseItems(region, set, srcHouse).catch(() => null) : null;
-  const own = bzStats(hk, 7 * 24), vp = vendorMap(), rate24 = depositRate(house, 24);
+  const own = bzStats(hk, 7 * 24), vp = vendorMap();
   const scanAt = db.prepare('SELECT MAX(scan) m FROM bz_scans WHERE hk = ?').get(hk).m || null;
   const books = new Map();
   for (const r of db.prepare("SELECT item_id id, price, SUM(qty) q FROM bz_live WHERE hk = ? AND variant = '' AND price > 0 GROUP BY item_id, price ORDER BY item_id, price").all(hk))
     (books.get(r.id) || books.set(r.id, []).get(r.id)).push(r);
   const out = [];
   for (const [id, L] of books) {
+    if (only && id !== only) continue;
     const info = H.items.get(id);
     if (!info) continue;
     const ref = info.avgSale || info.med || 0; // the item's usual price: what it actually sells for; listing medians are skewed by absurd listings
-    let units = 0, cost = 0, best = null;
+    let units = 0, cost = 0, best = null, loose = null;
     for (let k = 0; k < L.length; k++) {
       units += L[k].q; cost += L[k].q * L[k].price;
-      if (cost > budget) break;
+      const over = cost > budget;
+      if (over && !only) break;
       const whole = k === L.length - 1;
       let relist = whole ? ref : L[k + 1].price - 1, capped = false;
       if (!whole && ref && relist > ref * 1.5) { relist = Math.round(ref * 1.5); capped = true; }
-      if (!relist || relist < L[k].price * 1.2) continue; // no real gap above what was bought
+      if (!relist) { if (over) break; continue; }
       const profit = Math.round(units * relist * (1 - cut) - cost);
-      if (profit < minProfit || profit / cost < 0.2) continue;
-      if (!best || profit > best.profit) best = { units, cost, levels: k + 1, whole, relist, capped, profit, top: L[k].price, next: whole ? null : L[k + 1].price };
+      const cand = { units, cost, levels: k + 1, whole, relist, capped, profit, top: L[k].price, next: whole ? null : L[k + 1].price };
+      const why = over ? 'it costs more than your budget' : relist < L[k].price * 1.2 ? 'the price to relist at is less than 20% above the last one you would buy' // no real gap above what was bought
+        : profit < minProfit ? 'the profit is under your "Profit from"' : profit / cost < 0.2 ? 'the return is under 20%' : '';
+      if (!why) { if (!best || profit > best.profit) best = cand; }
+      else if (only && (!loose || (loose.over && !over) || (loose.over === over && profit > loose.profit))) loose = { ...cand, why, over };
+      if (over) break;
     }
-    if (!best) continue;
+    if (!best) { if (!loose) continue; best = loose; }
     const st = own.byId.get(id), soldDay = own.hours >= 6 ? (st?.sold || 0) / (own.hours / 24) : null, src = SRC?.items.get(id);
     const vendor = vp.get(id) ?? null;
     // Restock risk: can the other house supply the item below the relist price, and how much of it?
@@ -2164,11 +2228,12 @@ async function resetScan(house, budget, minProfit) {
       restock,
       id, name: info.name, q: info.q, ...best, totalLevels: L.length, bookUnits: L.reduce((a, l) => a + l.q, 0), low: L[0].price, avg: Math.round(best.cost / best.units),
       roi: best.profit / best.cost, ref: ref || null, spd: info.spd || 0, soldDay, days: info.spd ? best.units / info.spd : null,
-      srcLow: src?.minp ?? null, srcQty: src?.qty ?? null, vendor, deposit: vendor == null ? null : best.units * Math.max(1, Math.round(vendor * rate24)),
+      srcLow: src?.minp ?? null, srcQty: src?.qty ?? null, vendor, deposit: vendor == null ? null : best.units * feeOf(id, vendor, house, 24),
     });
   }
   out.sort((a, b) => b.profit - a.profit);
-  return { house, srcHouse, cut, scanAt, trackedHours: own.hours, budget, items: out.slice(0, 500), total: out.length };
+  return { house, srcHouse, cut, scanAt, trackedHours: own.hours, budget, items: out.slice(0, 500), total: out.length,
+    none: only && !out.length ? (!books.has(only) ? `None is listed on ${house} in the last scan.` : !H.items.get(only) ? `The price service does not know this item on ${house}.` : 'There is no higher price to relist at, and no usual price is known.') : undefined };
 }
 
 // ---------- best time to buy and sell ----------
@@ -2283,7 +2348,7 @@ async function marketNow() {
   const [B0, S0] = await Promise.all([houseItems(region, set, buy), houseItems(region, set, sell)]);
   const B = withLive(B0, region, set, buy, S0), S = withLive(S0, region, set, sell, B0);
   const hkS = (await homeHk(sell)).hk, week = bzStats(hkS, 168), late = bzStats(hkS, 72), want = bzStats((await homeHk(buy)).hk, 168);
-  const vp = vendorMap(), gear = new Set(db.prepare('SELECT item_id FROM bz_live GROUP BY item_id HAVING MAX(kind) = 0').all().map((x) => x.item_id));
+  const vp = vendorMap(), gear = gearIds();
   const out = [];
   for (const id of new Set([...B.items.keys(), ...S.items.keys()])) {
     const b = B.items.get(id), s = S.items.get(id), w = week.byId.get(id), l = late.byId.get(id), wanted = want.byId.get(id)?.sold || 0, v = vp.get(id);
@@ -2296,6 +2361,7 @@ async function marketNow() {
 }
 const itemLimit = () => purse(db.prepare(`SELECT * FROM trades WHERE ${NOT_OWN}`).all()).limit;
 const cameBackUnseen = require('./returned.js');
+const history = require('./history.js')({ db, home: HOME, files: [CFG_FILE, path.join(DIR, 'profiles', 'profiles.json')] }); // what is kept for good, and the backup
 const ownSales = require('./likely.js')(db); // what most likely sold, by the hourly scans
 const similar = require('./similar.js')({ db, getCfg: () => cfg, saveCfg, bzToken, market: marketNow, vendorMap, itemLimit });
 
@@ -2319,14 +2385,14 @@ async function fetchIcon(id, file) {
     for (const ns of [`static-forever-${region}`, `static-classic1x-${region}`]) {
       let r;
       for (let attempt = 0; attempt < 3; attempt++) {
-        r = await fetch(`https://${region}.api.blizzard.com/data/wow/media/item/${id}?namespace=${ns}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
+        r = await fetchFor(20, `https://${region}.api.blizzard.com/data/wow/media/item/${id}?namespace=${ns}&locale=en_US`, { headers: { Authorization: 'Bearer ' + t } });
         if (r.status !== 429) break;
         await new Promise((ok) => setTimeout(ok, 2000));
       }
       if (!r.ok) continue;
       const url = ((await r.json()).assets || []).find((a) => a.key === 'icon')?.value;
       if (!url || !/^https:\/\/render\.worldofwarcraft\.com\//.test(url)) continue;
-      const img = await fetch(url);
+      const img = await fetchFor(20, url);
       if (!img.ok) continue;
       const buf = Buffer.from(await img.arrayBuffer());
       if (buf.length < 100 || buf.length > 200000) continue;
@@ -2406,6 +2472,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (u.pathname === '/api/rescan' && req.method === 'POST') { // drop cached house lists and check everything now
       for (const k of [...cache.keys()]) if (/^(houses|items|hist|h1):/.test(k)) cache.delete(k);
+      polledStamp = null;
       await pollWatch();
       return send(res, 200, { ok: true, error: lastPollError });
     }
@@ -2426,6 +2493,22 @@ const server = http.createServer(async (req, res) => {
     });
     if (u.pathname === '/api/activity') return send(res, 200, { list: +q.get('id') ? activity(3650, +q.get('id')) : activity(14) });
     if (u.pathname === '/api/trades' && req.method === 'GET') return send(res, 200, await tradesText(), 'application/json', true);
+    if (u.pathname === '/api/third') { // the house of the other faction: its lowest prices now, or one item's last 7 days
+      const f = FACTIONS.find((x) => x !== cfg.buy && x !== cfg.sell), id = +q.get('id'), { region, set } = cfg.home;
+      if (!f) return send(res, 200, { house: null });
+      if (id) {
+        const si = await setInfo(region, set), j = await cached(`h1:${id}:${region}:${si.houses[f]}`, 15 * 60e3, () => api(`/history/${id}?region=${region}&house=${si.houses[f]}&period=7d`));
+        return send(res, 200, { house: f, points: (j.points || []).map((x) => ({ ts: x[0], minp: x[1] })) });
+      }
+      const b = await nowItems(region, set, f);
+      return send(res, 200, { house: f, prices: Object.fromEntries([...b.items].filter(([, v]) => v.minp > 0).map(([k, v]) => [k, v.minp])) });
+    }
+    if (u.pathname === '/api/sparks') { // small price lines for the phone lists: lowest price on the selling house, 28 steps of 6 hours
+      const ids = [...new Set((q.get('ids') || '').split(',').map(Number).filter((n) => n > 0))].slice(0, 200), t0 = Math.floor(Date.now() / 1000) - 7 * 86400, items = {};
+      if (ids.length) for (const r of db.prepare(`SELECT p.item_id id, s.scanned t, p.minp v FROM scans s JOIN prices p ON p.scan_id = s.id AND p.item_id IN (${ids.map(() => '?')})
+        WHERE s.region = ? AND s.realm = ? AND s.faction = ? AND s.scanned >= ? AND p.minp > 0 ORDER BY s.scanned`).all(...ids, cfg.home.region, cfg.home.set, cfg.sell, t0)) (items[r.id] ||= Array(28).fill(null))[Math.min(27, Math.floor((r.t - t0) / 21600))] = r.v;
+      return send(res, 200, { house: cfg.sell, items });
+    }
     if (u.pathname === '/api/pricelist') { // lowest price now of every traded and watched item on both houses, for the downloads
       const ids = [...new Set([...cfg.watch.map((w) => w.id), ...db.prepare('SELECT DISTINCT item_id FROM trades WHERE item_id IS NOT NULL').all().map((r) => r.item_id)])], houses = {};
       for (const f of new Set([cfg.buy, cfg.sell])) { const b = await nowItems(cfg.home.region, cfg.home.set, f).catch(() => null); houses[f] = Object.fromEntries(ids.map((id) => [id, b?.items?.get(id)?.minp ?? null])); }
@@ -2561,6 +2644,11 @@ const server = http.createServer(async (req, res) => {
       if (st.hours >= 1) for (const [id, f] of st.byId) if (f.sold) out[id] = { soldDay: f.sold / (st.hours / 24), avgSold: Math.round(f.value / f.sold) };
       return send(res, 200, out);
     }
+    if (u.pathname === '/api/busy') {
+      const s = await setInfo(cfg.home.region, cfg.home.set), out = {};
+      for (const f of [cfg.sell, cfg.buy]) out[f] = { ...history.busy(s.houses[f]), prices: history.weekdays(s.houses[f]) };
+      return send(res, 200, out);
+    }
     if (u.pathname === '/api/hours') { const id = +q.get('id'); return send(res, 200, id ? await hoursOne(id) : await hoursAll()); }
     if (u.pathname === '/api/book') {
       const id = +q.get('id');
@@ -2594,7 +2682,7 @@ const server = http.createServer(async (req, res) => {
     if (u.pathname === '/api/bookhistory') return send(res, 200, await bookHistory(+q.get('id')));
     if (u.pathname === '/api/reset') {
       const house = FACTIONS.includes(q.get('house')) ? q.get('house') : cfg.sell;
-      return send(res, 200, await resetScan(house, Math.max(1, +q.get('budget') || 500000), Math.max(0, +q.get('minProfit') || 0)));
+      return send(res, 200, await resetScan(house, Math.max(1, +q.get('budget') || 500000), Math.max(0, +q.get('minProfit') || 0), +q.get('id') || 0));
     }
     if (u.pathname === '/api/timing') {
       const sell = [cfg.buy, cfg.sell].includes(q.get('sell')) ? q.get('sell') : cfg.sell, timing = timingOf(sell);
@@ -2674,6 +2762,7 @@ const server = http.createServer(async (req, res) => {
   const fill = () => fillVendorPrices().catch((e) => console.error(`[vendor] ${e.message}`)).then(() => logBooksNow()).catch((e) => console.error(`[book log] ${e.message}`));
   setTimeout(() => pollWatch().catch((e) => console.error(e.message)).then(fill).then(refreshTimings).then(fillHoursAll), +process.env.AUCTIONEER_DELAY || 0);
   setInterval(() => refreshTimings().then(fillHoursAll), 3600e3);
+  setTimeout(backupNow, 60e3); setInterval(backupNow, 3600e3);
   setInterval(() => pollWatch().catch((e) => console.error(e.message)).then(fill), cfg.pollMinutes * 60e3);
   // Every 2 minutes ask Blizzard whether a newer scan exists (a tiny "not modified" answer when it does not)
   // and collect at once when it does, instead of waiting for the next 15-minute check.

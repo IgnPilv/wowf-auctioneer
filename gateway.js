@@ -119,14 +119,14 @@ const file = savedFile({ folder: first.gameFolder, routeLog: only(routeLog), rou
 // ---- figures of every profile side by side (worked out like the header of the page) ----
 async function totals() {
   const out = await Promise.all(IDS.map(async (id) => {
-    const p = PROFILES[id], d = await call(id, '/api/trades'), f = { id, name: p.name, color: p.color, done: 0, coming: 0, onSale: 0, open: 0, nSold: 0, nFail: 0, nOpen: 0, stock: 0 };
+    const p = PROFILES[id], d = await call(id, '/api/trades'), dues = (d.pending || []).reduce((a, p) => a + (p.net || 0), 0), f = { id, name: p.name, color: p.color, done: 0, coming: dues, onSale: 0, open: 0, nSold: 0, nFail: 0, nOpen: 0, stock: 0 };
     for (const t of d.trades) {
       const q = t.qty || 1, cut = d.cuts[t.sell_house] ?? 0.05;
       const net = t.list_price != null && t.buy_price != null ? Math.round((t.list_price * (1 - cut) - t.buy_price) * q) : 0;
-      if (t.status === 'sold') { f.done += net; f.nSold++; }
-      else if (t.status === 'expired' || t.status === 'cancelled') { f.done -= t.deposit || 0; f.nFail++; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
-      else if (t.pending) f.coming += net; // sold, gold on its way
-      else if (t.status === 'listed') { if ((t.listed_at || t.created) + (t.hours || 24) * 3600e3 >= Date.now()) f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; }
+      if (t.status === 'sold') { f.done += net; f.nSold += q; }
+      else if (t.status === 'expired' || t.status === 'cancelled') { f.done -= t.deposit || 0; f.nFail += q; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
+      else if (t.pending) f.nSold += q; // sold, gold on its way: in coming
+      else if (t.status === 'listed') { if ((t.listed_at || t.created) + (t.hours || 24) * 3600e3 >= Date.now()) f.onSale += (t.list_price || 0) * q; f.open += net; f.nOpen++; if (!t.relisted) f.stock += (t.buy_price || 0) * q; }
       else f.stock += (t.buy_price || 0) * q;
     }
     return f;
@@ -183,10 +183,13 @@ async function handle(req, res) {
   if (no) return send(res, 403, { error: no });
   const u = new URL(req.url, 'http://x');
   try {
-    if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/desk')) return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk.html'), 'utf8').replace("'pve',api=", () => `'${FIRST}',api=`), 'text/html'); // the workstation
+    if (req.method === 'GET' && (u.pathname === '/' || u.pathname === '/desk' || u.pathname === '/new')) return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk.html'), 'utf8').replace("'pve',api=", () => `'${FIRST}',api=`), 'text/html'); // the workstation
     if (u.pathname === '/old') { const p = u.searchParams.get('profile'); return send(res, 200, page(p === 'all' || Object.hasOwn(PROFILES, p) ? p : FIRST).replaceAll('/?profile=', '/old?profile='), 'text/html'); }
     if (req.method === 'GET' && u.pathname === '/money-colors.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'money-colors.js'), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && u.pathname === '/desk-craft.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-craft.js'), 'utf8'), 'text/javascript');
+    if (req.method === 'GET' && u.pathname === '/desk-phone.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-phone.js'), 'utf8'), 'text/javascript');
+    if (req.method === 'GET' && u.pathname === '/desk-wide.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-wide.js'), 'utf8'), 'text/javascript');
+    if (req.method === 'GET' && u.pathname === '/desk-wide.css') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-wide.css'), 'utf8'), 'text/css');
     if (req.method === 'GET' && u.pathname === '/desk-file.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-file.js'), 'utf8'), 'text/javascript');
     if (req.method === 'GET' && u.pathname === '/profiles/savedfile') return send(res, 200, file.status());
     if (req.method === 'GET' && u.pathname === '/desk-more.js') return send(res, 200, fs.readFileSync(path.join(__dirname, 'desk-more.js'), 'utf8'), 'text/javascript');
